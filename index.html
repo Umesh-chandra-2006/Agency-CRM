@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agency platform</title>
+<meta name="claude:search" content="An all-in-one platform for a small agency: a CRM, outreach tool, proposal builder, project tracker and invoicing app in one. The team finds leads, messages them one at a time, moves deals along a board, sends proposals, runs projects and splits the money. Stages run from ice blue for cold leads to hot coral for won clients, on white with a deep ink sidebar.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Latin:wdth,wght@75..100,400..800&family=Anek+Telugu:wght@400..600&display=swap">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+
+<aside id="side"><button id="brand" data-a="go" data-id="setup">Agency platform</button><nav id="nav" aria-label="Sections"></nav></aside>
+
+<div id="page">
+<header id="bar">
+  <div id="cw"><input id="cmd" type="search" placeholder="Find or add anything" aria-label="Find or add anything" autocomplete="off"><div id="cp" hidden></div></div>
+  <select id="me" aria-label="Who is using this"></select>
+  <span class="plat"><claude-people></claude-people><claude-comment></claude-comment><claude-share></claude-share></span>
+</header>
+<p id="note" role="status" hidden></p>
+<main>
+  <section id="v-today" hidden></section>
+
+  <section id="v-leads" hidden>
+    <div id="leadhead"></div>
+    <details id="finder"><summary>Find new leads</summary>
+      <form id="findform"><label>Type of business<input id="ftrade" placeholder="Curtain shops" maxlength="60" required></label><label>City or area<input id="fcity" placeholder="Hyderabad" maxlength="60" required></label><button class="go" id="fgo">Search</button></form>
+      <div id="found"></div>
+    </details>
+    <div id="filters"><input id="lq" type="search" placeholder="Filter by name or area" aria-label="Filter leads"><select id="lprob" aria-label="Problem"></select><select id="lcity" aria-label="City"></select><select id="ltrade" aria-label="Trade"></select><select id="lown" aria-label="Owner"></select><select id="lsort" aria-label="Sort by"><option value="score">Best first</option><option value="reviews">Most reviews</option><option value="new">Newest</option><option value="name">Name</option></select></div>
+    <div id="leadlist"></div>
+  </section>
+
+  <section id="v-outreach" hidden>
+    <div id="outhead"></div>
+    <div class="two w"><div id="run"></div><div id="outside"></div></div>
+  </section>
+
+  <section id="v-pipeline" hidden></section>
+  <section id="v-proposals" hidden></section>
+
+  <section id="v-projects" hidden>
+    <div id="projhead"></div>
+    <div class="two">
+      <div id="projlist"></div>
+      <div><div class="sh"><h2>Tasks</h2><div class="pk" id="tseg"></div></div>
+        <form id="quick"><input id="qt" placeholder="Write a task" aria-label="Task" required maxlength="200"><select id="qw" aria-label="Who does it"></select><input id="qd" type="date" aria-label="Due"><button class="lk">Add</button></form>
+        <div id="tasks"></div></div>
+    </div>
+  </section>
+
+  <section id="v-money" hidden></section>
+  <section id="v-numbers" hidden></section>
+  <section id="v-setup" hidden></section>
+</main>
+</div>
+<nav id="tabs" aria-label="Main sections"></nav>
+
+<!-- a client, from the first message to the last invoice -->
+<dialog id="sheet" class="side" aria-labelledby="sname">
+  <div class="dh"><button class="lk" data-a="close">Close</button><span class="grow"></span><button class="lk" data-a="edit-client">Edit</button><button class="lk late" data-a="del-client">Delete</button></div>
+  <div class="db"><div id="sbody"></div>
+    <div class="sec"><div class="sh"><h2>Notes and history</h2></div><form id="noteform"><textarea id="notetext" aria-label="New note" placeholder="What was said, what you promised"></textarea><button class="lk">Save note</button></form><ul class="log" id="slog"></ul></div></div>
+</dialog>
+
+<!-- a project -->
+<dialog id="proj" class="side" aria-labelledby="pname">
+  <div class="dh"><button class="lk" data-a="close">Close</button><span class="grow"></span><button class="lk" data-a="edit-proj">Edit</button></div>
+  <div class="db"><div id="pbody"></div><form id="ptask"><input id="ptt" placeholder="Add a task to this project" aria-label="New task" required maxlength="200"><button class="lk">Add</button></form></div>
+</dialog>
+
+<!-- proposal builder -->
+<dialog id="prop" class="full" aria-labelledby="prname">
+  <div class="dh"><button class="lk" data-a="close">Close</button><h2 id="prname"></h2><div class="pk" id="prseg"><button data-a="prview" data-id="edit">Edit</button><button data-a="prview" data-id="paper">Preview</button></div></div>
+  <div id="prbody"><form id="predit" novalidate></form><div id="prpaper"></div></div>
+  <div class="df" id="practs"></div>
+</dialog>
+
+<dialog id="yes" aria-labelledby="yname"><div class="dh"><button class="lk" data-a="close">Not yet</button><h2 id="yname">They said yes</h2></div><div class="db" id="ybody"></div><div class="df"><button class="go grow" data-a="yes-go">Start the project</button></div></dialog>
+
+<dialog id="inv" aria-labelledby="iname"><div class="dh"><button class="lk" data-a="close">Close</button><h2 id="iname"></h2><button class="lk" data-a="edit-inv">Edit</button></div><div class="db" id="ibody"></div><div class="df" id="iacts"></div></dialog>
+
+<dialog id="msg" aria-labelledby="mname">
+  <div class="dh"><button class="lk" data-a="close">Close</button><h2 id="mname"></h2></div>
+  <div class="db"><p id="mstop" class="stop" hidden>They asked you not to contact them. Messages are off for this client.</p><select id="mt" aria-label="Which message"></select><textarea id="mx" aria-label="Message text"></textarea><p class="dim" id="mp"></p><div class="fx" id="mai" hidden><button class="lk" data-a="ai-msg">Write it with Claude</button></div></div>
+  <div class="df" id="macts"></div>
+</dialog>
+
+<dialog id="ai" aria-labelledby="ainame"><div class="dh"><button class="lk" data-a="close">Close</button><h2 id="ainame"></h2></div><div class="db"><div id="aibody"></div></div><div class="df" id="aiacts"></div></dialog>
+
+<dialog id="more" aria-label="More sections"><div class="dh"><button class="lk" data-a="close">Close</button><span class="grow"></span></div><div class="db"><div id="mbody"></div><div class="plat" style="margin-top:18px"><claude-people></claude-people><claude-comment></claude-comment><claude-share></claude-share></div></div></dialog>
+
+<!-- every add and edit form -->
+<dialog id="form" aria-labelledby="fname"><form method="dialog" id="ff" novalidate>
+  <div class="dh"><button type="button" class="lk" data-a="close">Cancel</button><h2 id="fname"></h2><button type="button" class="lk late" id="fdel" data-a="del-form">Delete</button></div>
+  <div class="db"><p id="ferr" class="late" role="alert" hidden></p><p id="fhelp" class="dim" hidden></p><div class="gr" id="fbody"></div></div>
+  <div class="df"><button class="go grow" id="fsave">Save</button></div>
+</form></dialog>
+
+<div id="toast" popover="manual" role="status"><span></span><button data-a="undo">Undo</button></div>
+
+<script src="js/store.js"></script>
+<script src="js/rules.js"></script>
+<script src="js/forms.js"></script>
+<script src="js/client.js"></script>
+<script src="js/outreach.js"></script>
+<script src="js/proposals.js"></script>
+<script src="js/money.js"></script>
+<script src="js/views.js"></script>
+<script src="js/ai.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

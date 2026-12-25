@@ -1,0 +1,104 @@
+/* Today, Leads, Pipeline, Projects, Numbers and Setup. */
+let pjid = null, tf = 'open', view = 'today', shown = 40; const sel = new Set();
+
+/* Today */
+const dueRows = () => {
+  const soon = s => isD(s) && gap(s) <= 7, rows = [];
+  all('clients').filter(c => !['Lost', 'On hold'].includes(c.stage) && soon(c.next) && !(c.stage == 'Contacted' && followUps().some(f => f.id == c.id))).forEach(c => rows.push([c.next, row('next', 'client', c.id, c.next, c.nextNote || 'Follow up', c.name, c.owner)]));
+  all('tasks').filter(t => !t.done && soon(t.due)).forEach(t => rows.push([t.due, taskLi(t)])); all('meetings').filter(m => !m.done && soon(m.date)).forEach(m => rows.push([m.date, meetLi(m)]));
+  collect().filter(i => soon(i.due)).forEach(i => rows.push([i.due, row('inv', 'inv', i.id, i.due, 'Collect ' + money(left(i), i.cur), cn(i.client) + ', ' + i.no)]));
+  all('projects').filter(p => !['Delivered', 'Paused'].includes(p.status) && soon(p.due)).forEach(p => rows.push([p.due, row('proj', 'project', p.id, p.due, 'Deliver ' + p.name, cn(p.client), p.lead)]));
+  all('proposals').filter(p => p.status == 'Sent' && Date.now() - num(p.sentAt) > 3 * 864e5 && !isD(D.clients[p.client]?.next)).forEach(p => rows.push([today(), row('', 'nudge', p.client, today(), 'Check in on ' + p.no, cn(p.client) + ', ' + money(total(p), p.cur))]));
+  all('retainers').filter(planDue).forEach(r => rows.push([today(), row('plan', 'flowplan', r.id, today(), 'Bill the monthly plan, ' + money(r.amt, r.cur), cn(r.client))]));
+  return rows.sort((a, b) => a[0] < b[0] ? -1 : 1)
+};
+const stageSum = s => { const cs = all('clients').filter(c => c.stage == s); return [cs.length, sumBy(cs.filter(c => num(c.value)), c => c.value)] };
+const todayView = () => {
+  const rows = dueRows(), late = rows.filter(r => gap(r[0]) < 0).length, now = rows.filter(r => gap(r[0]) == 0).length, any = Object.keys(D.clients).length, cap = RULES.cap(), n = sentToday(me), q = queue().length, f = followUps().length, cl = sumBy(collect(), left);
+  const idle = all('clients').filter(c => ['Talking', 'Proposal', 'Active'].includes(c.stage) && !isD(c.next) && !of('meetings', c.id).some(m => !m.done)), st = RUN.map(s => [s, ...stageSum(s)]), act = all('log').sort((a, b) => b.t - a.t).slice(0, 7);
+  const line = [late ? many(late, 'thing') + (late == 1 ? ' is late.' : ' are late.') : now ? many(now, 'thing') + ' to do today.' : '', n < cap && q ? many(Math.min(cap - n, q), 'business', 'businesses') + ' to message.' : '', Object.keys(cl).length ? sums(cl) + ' to collect.' : ''].filter(Boolean).join(' ');
+  return `<h1>${!any ? 'Add your first lead to start.' : line || 'All clear for today.'}</h1>
+  <div id="heat" style="--g:${st.map(([, c]) => `minmax(0,${(1 + Math.sqrt(c) / 6).toFixed(2)}fr)`).join(' ')}">${st.map(([s, c, v]) => `<button class="${heat(s)}" data-a="heat" data-id="${s}"><b>${c}</b><span>${stageName(s)}<small>${Object.keys(v).length ? sums(v) : ''}</small></span></button>`).join('')}</div>
+  <div class="two w"><div>${sec('Do next', lk('tasks', 'Add a task'), rows.length ? `<ul>${rows.map(r => r[1]).join('')}</ul>` : '<p class="none">Nothing has a date in the next 7 days.</p>')}
+  ${idle.length ? sec('Warm clients with no next step', '', `<ul>${idle.slice(0, 12).map(c => `<li class="ln"><button data-a="client" data-id="${h(c.id)}"><span class="m"><strong>${h(c.name)}</strong><small>${h(join([stageName(c.stage), num(c.value) && money(c.value, c.cur)]))}</small></span></button><button class="lk" data-a="next" data-id="${h(c.id)}">Decide</button></li>`).join('')}</ul>`) : ''}</div>
+  <div><div class="sec"><div class="sh"><h2>Outreach today</h2><span class="dim">${n} of ${cap} sent</span></div><div class="pips" aria-hidden="true">${[...Array(Math.min(cap, 40))].map((_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</div><p class="dim" style="margin-bottom:12px">${f ? many(f, 'follow-up') + ' due. ' : ''}${q ? 'Next up: ' + h(queue()[0].name) + '.' : 'No leads are waiting.'}</p><button class="go" data-a="go" data-id="${q ? 'outreach' : 'leads'}">${q ? 'Start sending' : 'Find leads'}</button></div>
+  ${act.length ? sec('Latest', '', `<ul class="log">${act.map(l => `<li>${l.client && D.clients[l.client] ? `<b>${h(cn(l.client))}</b>. ` : ''}${h(l.text)}<small>${h(l.by)}, ${clock(l.t)}</small></li>`).join('')}</ul>`) : ''}</div></div>`
+};
+
+/* Leads */
+const leadsNow = () => {
+  const v = i => $(i).value, q = v('lq').trim().toLowerCase(), own = v('lown'), s = v('lsort');
+  return all('clients').filter(c => c.stage == 'Lead' && (!q || [c.name, c.business, c.city, c.area, c.phone, c.found].join(' ').toLowerCase().includes(q)) && (!v('lprob') || c.problem == v('lprob')) && (!v('lcity') || c.city == v('lcity')) && (!v('ltrade') || c.business == v('ltrade')) && (!own || (own == '-' ? !c.owner : c.owner == own))).map(c => ({ ...c, n: score(c).n })).sort((a, b) => s == 'name' ? String(a.name).localeCompare(b.name) : s == 'new' ? num(b.created) - num(a.created) : s == 'reviews' ? num(b.reviews) - num(a.reviews) : b.n - a.n)
+};
+const drawLeads = () => {
+  const ls = all('clients').filter(c => c.stage == 'Lead'), u = f => [...new Set(ls.map(c => c[f]).filter(Boolean))].sort(), rows = leadsNow(), hot = ls.filter(c => score(c).n >= 70).length, free = ls.filter(c => !c.owner).length;
+  opts($('lprob'), pick(Object.keys(PROBLEMS).filter(p => ls.some(c => c.problem == p)), 'Any problem')); opts($('lcity'), pick(u('city'), 'Any city')); opts($('ltrade'), pick(u('business'), 'Any trade')); opts($('lown'), [...pick(team(), 'Anyone’s'), ['-', 'Nobody’s yet']]);
+  $('filters').hidden = !ls.length;
+  $('leadhead').innerHTML = `<div class="top"><h1>${ls.length ? many(ls.length, 'lead') + ' to contact' + (hot ? ', ' + hot + ' of them hot.' : '.') : 'No leads waiting.'}</h1><div class="fx">${lk('clients', 'Add a lead').replace('class="lk"', 'class="go"')}<button class="lk" data-a="paste">Paste a list</button><button class="lk" data-a="csvin">Import a CSV</button>${free > 1 && team().length > 1 ? `<button class="lk" data-a="share">Share out ${free} between ${team().length}</button>` : ''}</div></div>`;
+  for (const id of sel) if (D.clients[id]?.stage != 'Lead') sel.delete(id);
+  $('leadlist').innerHTML = rows.length ? `<ul>${rows.slice(0, shown).map(c => { const [t, k] = temp(c.n); return `<li class="lead"><input type="checkbox" class="tick" data-a="tick" data-k="sel" data-id="${h(c.id)}" ${sel.has(c.id) ? 'checked' : ''} aria-label="Select ${h(c.name)}"><span class="temp ${k}">${c.n}<small>${t}</small></span><button data-a="client" data-id="${h(c.id)}"><strong>${h(c.name)}</strong><span class="meta"><span>${h(join([c.business, c.city]))}</span>${num(c.reviews) ? `<span>${h(c.rating)} from ${num(c.reviews).toLocaleString('en-IN')} reviews</span>` : ''}${c.owner ? `<span>${h(c.owner)}</span>` : ''}</span><p>${c.problem ? '<b>' + h(c.problem) + '.</b> ' : ''}${h(c.check ? 'Check first: ' + c.check : c.found || c.needs)}</p></button><div class="acts"><button class="alt" data-a="runnow" data-id="${h(c.id)}">Message</button></div></li>` }).join('')}</ul>${rows.length > shown ? `<button class="alt" style="margin-top:14px" data-a="moreleads">Show ${Math.min(60, rows.length - shown)} more</button>` : ''}
+  ${sel.size ? `<div id="bulk"><b>${sel.size} selected</b><select id="bown" aria-label="Give to">${pick(team(), 'Give to').map(([a, b]) => `<option value="${h(a)}">${h(b)}</option>`).join('')}</select><button class="lk" data-a="bulkpark">Park</button><button class="lk" data-a="bulkdel">Delete</button><button class="lk" data-a="bulkoff">Clear</button></div>` : ''}` : `<p class="none">${ls.length ? 'No lead matches these filters.' : 'Search for a trade in a city, paste a list, or import a CSV. Everyone you add gets a score so you know who to message first.'}</p>`
+};
+
+/* Pipeline */
+const pipeView = () => {
+  const cs = all('clients'), likely = sumBy(cs.filter(c => CHANCE[c.stage] && num(c.value)), c => num(c.value) * CHANCE[c.stage]), rest = ['On hold', 'Lost'].map(s => [s, cs.filter(c => c.stage == s)]);
+  const card = c => `<li class="card" draggable="true" data-d="${h(c.id)}"><button data-a="client" data-id="${h(c.id)}"><strong>${h(c.name)}</strong><small>${h(join([c.business, c.city]) || 'No details yet')}</small>${isD(c.next) ? `<small>${when(c.next)}: ${h(c.nextNote || 'Follow up')}</small>` : ''}</button><div class="fx"><b>${num(c.value) ? money(c.value, c.cur) : ''}</b>${RUN[RUN.indexOf(c.stage) + 1] ? `<button class="lk" data-a="on" data-id="${h(c.id)}">Move to ${stageName(RUN[RUN.indexOf(c.stage) + 1]).toLowerCase()}</button>` : ''}</div></li>`;
+  return `<div class="top"><h1>${Object.keys(likely).length ? 'Likely to bring in ' + money(Math.round(num(likely.INR) || Object.values(likely)[0]), likely.INR ? 'INR' : Object.keys(likely)[0]) + '.' : 'Cold on the left, paid on the right.'}</h1>${lk('clients', 'Add a client').replace('class="lk"', 'class="go"')}</div>
+  <div id="board">${RUN.map(s => { const g = cs.filter(c => c.stage == s).map(c => ({ ...c, n: s == 'Lead' ? score(c).n : 0 })).sort((a, b) => b.n - a.n || ((a.next || '9') < (b.next || '9') ? -1 : 1)), v = sumBy(g.filter(c => num(c.value)), c => c.value), cut = s == 'Lead' ? 6 : 40; return `<section class="col ${heat(s)}" data-s="${s}" id="col-${s}"><header>${stageName(s)}<span>${g.length}</span><small>${Object.keys(v).length ? sums(v) : s == 'Lead' ? 'Best six shown' : 'No value set'}${CHANCE[s] ? ', counted at ' + Math.round(CHANCE[s] * 100) + '%' : ''}</small></header><ul>${g.slice(0, cut).map(card).join('')}</ul>${g.length > cut ? `<button class="lk" data-a="go" data-id="leads">See all ${g.length}</button>` : ''}</section>` }).join('')}</div>
+  <p class="none">Drag a card, or use the link on it. The likely amount counts each client’s value at the percentage on its column. Those percentages are starting guesses. The Numbers page shows your real ones as you close deals.</p>
+  ${rest.map(([s, g]) => g.length ? sec(s, '', `<ul>${g.map(c => plain('client', c.id, c.name, s == 'Lost' ? c.lostWhy || '' : join([c.business, c.city]), num(c.value) ? money(c.value, c.cur) : '')).join('')}</ul>`) : '').join('')}`
+};
+
+/* Projects */
+const pTasks = id => all('tasks').filter(t => t.project == id).sort((a, b) => !!a.done - !!b.done || num(a.pos) - num(b.pos) || num(a.created) - num(b.created));
+const projRow = p => { const t = pTasks(p.id), d = t.filter(x => x.done).length, w = p.status == 'Delivered' ? 100 : t.length ? d / t.length * 100 : 0; return `<button class="pj" data-a="project" data-id="${h(p.id)}"><strong>${h(p.name)}</strong><span class="bar c4" style="--w:${w}%"><i></i></span><span class="fx dim"><span>${h(join([cn(p.client), p.status.toLowerCase(), t.length && d + ' of ' + t.length + ' done']))}</span><span>${p.status != 'Delivered' && isD(p.due) ? when(p.due) : ''}</span></span></button>` };
+const drawProjects = () => {
+  const ps = all('projects').sort((a, b) => (PST.indexOf(a.status) > 2) - (PST.indexOf(b.status) > 2) || ((a.due || '9') < (b.due || '9') ? -1 : 1)), run = ps.filter(p => !['Delivered', 'Paused'].includes(p.status)).length;
+  $('projhead').innerHTML = `<div class="top"><h1>${run ? many(run, 'project') + ' in progress.' : 'No project is running.'}</h1>${lk('projects', 'Start a project').replace('class="lk"', 'class="go"')}</div>`;
+  $('projlist').innerHTML = `<div class="sh"><h2>Projects</h2></div>` + (ps.length ? ps.map(projRow).join('') : '<p class="none">An accepted proposal starts its project here, with the tasks already written.</p>');
+  $('tseg').innerHTML = [['open', 'To do'], ['mine', 'Mine'], ['done', 'Done']].map(([k, l]) => `<button data-a="tf" data-id="${k}" aria-pressed="${tf == k}">${l}</button>`).join('');
+  const ts = all('tasks').filter(t => tf == 'done' ? t.done : !t.done && (tf != 'mine' || t.who == me)).sort((a, b) => tf == 'done' ? num(b.doneAt) - num(a.doneAt) : (a.due || '9') < (b.due || '9') ? -1 : (a.due || '9') > (b.due || '9') ? 1 : num(a.pos) - num(b.pos));
+  $('tasks').innerHTML = ts.length ? `<ul>${ts.slice(0, 120).map(taskLi).join('')}</ul>` : `<p class="none">${tf == 'done' ? 'Nothing finished yet.' : tf == 'mine' && !me ? 'Pick your name at the top to see your tasks.' : 'Nothing to do.'}</p>`
+};
+const openProj = id => { pjid = id; projSheet(); if (pjid && !$('proj').open) { $('proj').showModal(); $('proj').scrollTop = 0 } };
+const projSheet = () => {
+  const p = D.projects[pjid] && { ...D.projects[pjid], id: pjid }; if (!p) { if ($('proj').open) $('proj').close(); pjid = null; return }
+  const t = pTasks(pjid), d = t.filter(x => x.done).length, iv = all('invoices').filter(i => i.project == pjid), billed = r2(iv.reduce((s, i) => s + sub(i), 0)), rest = r2(num(p.price) - billed), ln = (a, b) => b ? `<dt>${a}</dt><dd>${b}</dd>` : '';
+  $('pbody').innerHTML = `<h2 class="ttl" id="pname">${h(p.name)}</h2><p class="dim">${h(join([cn(p.client), p.lead && 'led by ' + p.lead, isD(p.due) && 'due ' + day(p.due)]))}</p><div class="bar c4" style="margin-top:16px;--w:${p.status == 'Delivered' ? 100 : t.length ? d / t.length * 100 : 0}%"><i></i></div><small>${d} of ${many(t.length, 'task')} done</small>
+  <div class="pk" style="margin-top:12px">${PST.map(s => `<button data-a="pst" data-id="${s}" aria-pressed="${s == p.status}">${s}</button>`).join('')}</div>
+  <div class="does"><button class="go" data-a="pupdate">Send update</button>${rest > 0 ? `<button class="alt" data-a="prest">Invoice the rest</button>` : ''}<button class="alt" data-a="client" data-id="${h(p.client)}">Client</button></div>
+  <div class="sec"><div class="sh"><h2>Money and links</h2></div><dl>${ln('Price', num(p.price) ? money(p.price, p.cur) : '')}${ln('Invoiced', money(billed, p.cur) + (rest > 0 ? ', ' + money(rest, p.cur) + ' still to invoice' : ''))}${ln('Live', p.live ? outLink(p.live) : '')}${ln('Repo', p.repo ? outLink(p.repo) : '')}${ln('Scope', h(p.scope))}</dl>${iv.length ? `<ul>${iv.map(invLi).join('')}</ul>` : ''}</div>
+  <div class="sec"><div class="sh"><h2>Tasks</h2>${team().length > 1 && t.some(x => !x.done && !x.who) ? '<button class="lk" data-a="tgive">Take the unassigned ones</button>' : ''}</div><ul>${t.map(x => row('task', 'task', x.id, x.due, x.title, x.note || '', x.who, x.done)).join('')}</ul></div>`
+};
+const setProj = async s => {
+  const id = pjid, p = D.projects[id]; if (!p || p.status == s || !await write('projects/' + id, 'update', { status: s, ...(s == 'Delivered' ? { doneAt: Date.now() } : {}) })) return; log(p.client, p.name + ' is ' + s.toLowerCase()); say('Marked as ' + s.toLowerCase()); if (s != 'Delivered' || !D.clients[p.client]) return;
+  for (const r of of('retainers', p.client).filter(r => r.active != 'yes' && !r.start)) await write('retainers/' + r.id, 'update', { active: 'yes', start: plus(30), day: Math.min(28, new Date().getDate()) });
+  if (!of('projects', p.client).some(x => x.id != id && !['Delivered', 'Paused'].includes(x.status))) await setStage(p.client, 'Done', { next: plus(2), nextNote: 'Ask for a review and an introduction' })
+};
+
+/* Numbers */
+const numbersView = () => {
+  const cs = all('clients'), top = c => Math.max(num(c.top), RUN.indexOf(c.stage)), reach = i => cs.filter(c => top(c) >= i).length, sent = cs.filter(c => num(c.sent) > 0), base = Math.max(1, reach(0)), week = Date.now() - 7 * 864e5;
+  const won = cs.filter(c => top(c) >= 4), vals = won.filter(c => num(c.value) && cur(c.cur) == 'INR'), days = won.filter(c => c.wonAt && c.created).map(c => (c.wonAt - c.created) / 864e5), avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
+  const rate = f => { const m = {}; sent.forEach(c => { const k = c[f] || 'Not set'; (m[k] ||= [0, 0])[0]++; if (c.replied) m[k][1]++ }); return Object.entries(m).sort((a, b) => b[1][1] / b[1][0] - a[1][1] / a[1][0] || b[1][0] - a[1][0]).slice(0, 8).map(([k, [n, r]]) => `<div class="rate"><span>${h(k)}</span><span>${r} of ${n}</span><span class="bar c1" style="--w:${r / n * 100}%"><i></i></span></div>`).join('') };
+  const who = team().map(m => { const l = all('log').filter(x => x.by == m && x.t > week); return [m, l.filter(isOut).length, l.filter(x => x.kind == 'reply').length, l.filter(x => x.kind == 'won').length] }), why = Object.entries(cs.filter(c => c.stage == 'Lost').reduce((m, c) => { const k = c.lostWhy || 'No reason given'; m[k] = (m[k] || 0) + 1; return m }, {})).sort((a, b) => b[1] - a[1]);
+  const r = sent.filter(c => c.replied).length;
+  return `<h1>${sent.length ? `${r} of the ${sent.length} you messaged replied.` : 'Send your first messages and this page fills in.'}</h1>
+  <div class="two" style="margin-top:24px"><div>${sec('How far clients get', '', `<div class="fun">${RUN.map((s, i) => `<div class="${heat(s)}" style="--w:${reach(i) / base * 100}%"><b>${reach(i)}</b><span>${i ? 'reached ' + stageName(s).toLowerCase() : 'added in total'}</span></div>`).join('')}</div>`)}
+  ${sec('Wins', '', won.length ? `<div class="fig" style="margin-top:14px"><p><b>${won.length}</b><span>won so far</span></p>${vals.length ? `<p><b>${money(Math.round(avg(vals.map(c => num(c.value)))))}</b><span>average value</span></p>` : ''}${days.length ? `<p><b>${Math.round(avg(days))}</b><span>days from lead to yes</span></p>` : ''}</div>` : '<p class="none">Your average deal and how long it takes appear after the first yes.</p>')}${why.length ? sec('Why you lose them', '', why.map(([k, n]) => `<div class="rate"><span>${h(k)}</span><span>${n}</span></div>`).join('')) : ''}</div>
+  <div>${sec('Last 7 days', '', `<table><tr><th>Partner</th><th>Sent</th><th>Replies</th><th>Won</th></tr>${who.map(([m, a, b, c]) => `<tr><td><b>${h(m)}</b></td><td>${a}</td><td>${b}</td><td>${c}</td></tr>`).join('')}</table>`)}
+  ${sent.length ? sec('Replies by problem', '', rate('problem')) + sec('Replies by trade', '', rate('business')) + sec('Replies by city', '', rate('city')) : '<p class="none">Reply rates by problem, trade and city show up here, so you can stop messaging the groups that never answer. Treat them as hints until a group has at least 20 messages.</p>'}</div></div>`
+};
+
+/* Setup */
+const setupView = () => {
+  const f = [['Name', S.agency], ['Email', S.email], ['Phone', S.phone], ['Address', S.address], ['Website', S.site], ['Tax number', S.taxid], ['UPI ID', S.upi], ['Other payment', S.pay]], sp = split(), miss = f.slice(0, 3).filter(x => !x[1]).length;
+  return `<h1>${miss ? 'Fill in your agency details so proposals and invoices look finished.' : h(S.agency)}</h1><div class="two" style="margin-top:24px"><div>${sec('Printed on proposals and invoices', lk('settings', 'Edit', 'data-id="main"'), `<dl>${f.map(([a, b]) => `<dt>${a}</dt><dd>${b ? h(b) : '<span class="dim">Missing</span>'}</dd>`).join('')}</dl>`)}
+  ${sec('Partners and split', lk('settings', 'Edit', 'data-id="main"'), team().length ? team().map(m => `<div class="rate"><span><b>${h(m)}</b></span><span>${r2(sp[m])}%</span><span class="bar c2" style="--w:${sp[m]}%"><i></i></span></div>`).join('') : '<p class="none">Add the partners first. Every lead, task and payment is tied to one of them.</p>')}
+  ${sec('Targets and contact rules', lk('targets', 'Edit', 'data-id="main"'), `<dl><dt>Each month</dt><dd>${num(S.target) ? money(S.target) : '<span class="dim">No target</span>'}</dd><dt>Each day</dt><dd>${RULES.cap()} new messages a person</dd><dt>Follow-up</dt><dd>${RULES.follow() ? many(RULES.follow(), 'time') + ', after ' + many(RULES.gap(), 'day') : 'None'}</dd><dt>Advance</dt><dd>${S.advance ?? 50}%</dd></dl>`)}</div>
+  <div>${sec('Packages', lk('services', 'Add one'), packs().length ? `<ul>${packs().map(s => plain('pack', s.id, s.name, num(s.days) ? many(num(s.days), 'day') : '', `<b>${money(s.price)}</b>${isMonthly(s) ? '<br><small>a month</small>' : ''}`)).join('')}</ul>` : '<p class="none">No packages yet.</p><button class="alt" data-a="starter">Add the five from the client plan</button>')}
+  ${sec('Letting partners in', '', '<p style="padding:12px 0;max-width:38em">Share this page with each partner by email and choose Editor. Only Editors can see or change these records. Anyone else with the link sees an empty page.</p>')}
+  ${sec('Your data', '', `<p style="padding:12px 0 0;max-width:38em">The backup holds everything. You can also bring in a backup from Agency desk. Records with the same id are replaced, the rest are kept.</p><div class="fx">${dl ? '<button class="lk" data-a="backup">Download a backup</button><button class="lk" data-a="csv">Download clients as CSV</button>' : ''}<button class="lk" data-a="restore">Bring in a backup</button></div>`)}</div></div>`
+};
+const opts = (e, a, v) => { const s = a.map(([k, l]) => `<option value="${h(k)}">${h(l)}</option>`).join(''); if (e.dataset.s != s) { const old = v ?? e.value; e.innerHTML = s; e.dataset.s = s; e.value = old; if (e.selectedIndex < 0) e.selectedIndex = 0 } };
