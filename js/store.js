@@ -32,7 +32,9 @@ const sumBy = (rows, f) => rows.reduce((m, x) => add(m, x.cur, f(x)), {});
 const all = c => Object.entries(D[c]).map(([id, d]) => ({ ...d, id })), team = () => Array.isArray(S.members) && S.members.length ? S.members : [], cn = id => D.clients[id]?.name || 'No client';
 const of = (c, client) => all(c).filter(x => x.client == client);
 const sub = i => r2((i.items || []).reduce((s, x) => s + num(x.a), 0)), afterOff = i => r2(sub(i) * (1 - Math.min(100, num(i.disc)) / 100)), total = i => r2(afterOff(i) * (1 + num(i.tax) / 100));
-const paid = id => r2(all('payments').filter(p => p.invoice == id).reduce((s, p) => s + num(p.amt), 0)), left = i => r2(total(i) - paid(i.id));
+/* only payments in the invoice's own currency pay it off */
+const paysFor = id => all('payments').filter(p => p.invoice == id);
+const paid = id => { const c = cur(D.invoices[id]?.cur); let s = 0; for (const k in D.payments) { const p = D.payments[k]; if (p.invoice == id && cur(p.cur) == c) s += num(p.amt) } return r2(s) }, left = i => r2(total(i) - paid(i.id));
 const istat = i => left(i) <= 0 ? 'Paid' : isD(i.due) && gap(i.due) < 0 ? 'Overdue' : paid(i.id) ? 'Part paid' : 'Unpaid';
 const collect = () => all('invoices').filter(i => left(i) > 0);
 const split = () => { const t = team(), s = S.split || {}, set = t.some(m => num(s[m])); return Object.fromEntries(t.map(m => [m, set ? num(s[m]) : 100 / t.length])) };
@@ -40,7 +42,7 @@ const split = () => { const t = team(), s = S.split || {}, set = t.some(m => num
 /* writing: one write at a time per record, one retry, and a plain sentence when it fails */
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7), chain = {};
 const say = (t, u) => { undo = u || null; const b = $('toast'); b.firstElementChild.textContent = t; b.lastElementChild.hidden = !u; try { b.hidePopover() } catch { } try { b.showPopover() } catch { } clearTimeout(say.t); say.t = setTimeout(() => { try { b.hidePopover() } catch { } }, u ? 8000 : 3200) };
-const bad = e => { say(e?.code == 'invalid_argument' ? 'Not saved: only Editors can change this' : e?.code == 'quota_exceeded' ? 'Not saved: storage is full, delete some old records' : e?.code == 'resource_exhausted' ? 'Not saved: too many changes at once, wait a moment' : 'Not saved: check your connection and try again'); return false };
+const bad = e => { say(e?.code == 'invalid_argument' ? 'Not saved: only Editors can change this' : e?.code == 'quota_exceeded' ? 'Not saved: storage is full, delete some old records' : e?.code == 'resource_exhausted' ? 'Not saved: too many changes at once, wait a moment' : e?.code == 'unreadable' ? 'Not saved: the data stored in this browser cannot be read' : 'Not saved: check your connection and try again'); return false };
 const write = (path, op, data) => {
   if (!db) { say('Not saved: this page has no connection to its data'); return Promise.resolve(false) }
   const go = () => db.doc(path)[op](...(data ? [data] : []));
@@ -55,15 +57,21 @@ const del = (c, id, label) => { const old = D[c][id]; return write(c + '/' + id,
 
 /* the browser-only store, used when the page is opened outside Claude */
 const browserStore = () => {
-  let data = {}; try { data = JSON.parse(localStorage.getItem('agency-data')) || {} } catch { }
-  const subs = [], cut = p => { const i = p.lastIndexOf('/'); return [p.slice(0, i), p.slice(i + 1)] };
+  const KEY = 'agency-data', subs = [], cut = p => { const i = p.lastIndexOf('/'); return [p.slice(0, i), p.slice(i + 1)] };
+  const read = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {} } catch { throw { code: 'unreadable' } } };
+  let data = {}; try { data = read() } catch { }
   const one = (c, id) => ({ id, exists: !!data[c]?.[id], data: () => data[c]?.[id], metadata: { fromCache: false } });
   const many = c => ({ docs: Object.keys(data[c] || {}).map(id => one(c, id)), metadata: { fromCache: false } });
-  const saved = c => { try { localStorage.setItem('agency-data', JSON.stringify(data)) } catch { } subs.filter(s => s.c == c).forEach(s => setTimeout(() => s.f(s.id ? one(c, s.id) : many(c)))) };
-  const doc = p => { const [c, id] = cut(p); return {
-    async get() { return one(c, id) }, async set(v) { (data[c] ||= {})[id] = JSON.parse(JSON.stringify(v)); saved(c) },
-    async update(v) { if (!data[c]?.[id]) throw { code: 'invalid_argument' }; data[c][id] = { ...data[c][id], ...JSON.parse(JSON.stringify(v)) }; saved(c) },
-    async delete() { delete data[c]?.[id]; saved(c) }, onSnapshot(f) { subs.push({ c, id, f }); setTimeout(() => f(one(c, id))) } } };
+  const tell = c => subs.filter(s => !c || s.c == c).forEach(s => setTimeout(() => s.f(s.id ? one(c || s.c, s.id) : many(c || s.c))));
+  /* read what is stored now, change it, store it: another tab may have saved since. If it does not fit, nothing changes. */
+  const change = (c, f) => { const next = read(); f(next[c] ||= {}); try { localStorage.setItem(KEY, JSON.stringify(next)) } catch { throw { code: 'quota_exceeded' } } data = next; tell(c) };
+  addEventListener('storage', e => { if (e.key == KEY || e.key == null) try { data = read(); tell() } catch { } });
+  const doc = p => { const [c, id] = cut(p), copy = v => JSON.parse(JSON.stringify(v)); return {
+    async get() { return one(c, id) }, async set(v) { change(c, x => x[id] = copy(v)) },
+    async update(v) { change(c, x => { if (!x[id]) throw { code: 'invalid_argument' }; x[id] = { ...x[id], ...copy(v) } }) },
+    async delete() { change(c, x => delete x[id]) }, onSnapshot(f) { subs.push({ c, id, f }); setTimeout(() => f(one(c, id))) } } };
   return { doc, collection: c => ({ onSnapshot(f) { subs.push({ c, f }); setTimeout(() => f(many(c))) } }) }
 };
+/* outside Claude, files are saved the ordinary browser way */
+const browserDownloads = { async save({ filename, data }) { const a = document.createElement('a'), u = URL.createObjectURL(new Blob([data])); a.href = u; a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(u), 60000) } };
 const connect = async () => window.claude?.use ? await window.claude.use('db').catch(() => null) : browserStore();

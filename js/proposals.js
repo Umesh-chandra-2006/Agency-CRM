@@ -55,14 +55,26 @@ const openYes = async () => {
   $('prop').close(); $('yes').showModal()
 };
 const yesTasks = p => [...new Set([...FIRST_TASKS, ...(p.packs || []).flatMap(i => lines(D.services[i]?.tasks)), ...LAST_TASKS])];
+/* Ids come from the proposal, so trying again after a failure carries on and never makes a second copy.
+   The proposal is marked accepted last: until then "They said yes" stays available. */
 const doYes = async () => {
-  const id = yid, p = D.proposals[id], on = k => $('y-' + k)?.checked; if (!p) return; const f = facts(p), want = { proj: on('proj'), tasks: on('tasks'), inv: on('inv'), plan: on('plan') }; $('yes').close(); say('Setting up the project');
-  if (!await write('proposals/' + id, 'update', { status: 'Accepted', answeredAt: Date.now() })) return; let pid = '';
-  if (want.proj) pid = await make('projects', { name: p.title, client: p.client, lead: D.clients[p.client]?.owner || me, status: 'In progress', due: num(p.days) ? plus(num(p.days)) : '', price: afterOff(p), tax: num(p.tax), cur: p.cur, scope: p.scope, repo: '', live: '', proposal: id }) || '';
-  if (want.tasks) { const t = yesTasks(p); for (let i = 0; i < t.length; i++) if (!await make('tasks', { title: t[i], who: '', due: '', project: pid, client: p.client, note: '', done: false, pos: i })) break }
-  if (want.inv) await make('invoices', { no: invNo(), client: p.client, cur: p.cur, project: pid, issued: today(), due: plus(3), items: [{ d: p.title + ', advance ' + adv(p) + '%', a: r2(afterOff(p) * adv(p) / 100) }], tax: num(p.tax), terms: '' });
-  if (want.plan) await make('retainers', { client: p.client, what: p.monthlyWhat || 'Care plan', amt: num(p.monthly), cur: p.cur, day: 1, start: '', active: 'no' });
-  await setStage(p.client, 'Active', { value: f.t, cur: p.cur, next: today(), nextNote: 'Send the welcome message and the advance invoice' }); log(p.client, 'Said yes to ' + p.no + ', ' + money(f.t, p.cur), { kind: 'won' }); say('Won. The project, tasks and invoice are ready'); openClient(p.client)
+  const id = yid, p = D.proposals[id], on = k => $('y-' + k)?.checked; if (!p || doYes.busy) return;
+  const f = facts(p), want = { proj: on('proj'), tasks: on('tasks'), inv: on('inv'), plan: on('plan') };
+  const keep = async (c, tail, data) => { const x = id + tail; if (D[c][x]) return x; if (!await write(c + '/' + x, 'set', { ...data, created: Date.now() })) throw c; return x };
+  const must = async (ok, what) => { if (!await ok) throw what };
+  doYes.busy = true; $('yes').close(); say('Setting up the project');
+  try {
+    const pid = want.proj ? await keep('projects', '-project', { name: p.title, client: p.client, lead: D.clients[p.client]?.owner || me, status: 'In progress', due: num(p.days) ? plus(num(p.days)) : '', price: afterOff(p), tax: num(p.tax), cur: p.cur, scope: p.scope, repo: '', live: '', proposal: id }) : '';
+    if (want.tasks) for (const [i, title] of yesTasks(p).entries()) await keep('tasks', '-task' + i, { title, who: '', due: '', project: pid, client: p.client, note: '', done: false, pos: i });
+    if (want.inv) await keep('invoices', '-advance', { no: invNo(), client: p.client, cur: p.cur, project: pid, issued: today(), due: plus(3), items: [{ d: p.title + ', advance ' + adv(p) + '%', a: r2(afterOff(p) * adv(p) / 100) }], tax: num(p.tax), terms: '' });
+    if (want.plan) await keep('retainers', '-plan', { client: p.client, what: p.monthlyWhat || 'Care plan', amt: num(p.monthly), cur: p.cur, day: 1, start: '', active: 'no' });
+    await must(setStage(p.client, 'Active', { value: f.t, cur: p.cur, next: today(), nextNote: 'Send the welcome message and the advance invoice' }), 'clients');
+    await must(write('proposals/' + id, 'update', { status: 'Accepted', answeredAt: Date.now() }), 'proposals')
+  } catch (e) {
+    if (typeof e != 'string') throw e;
+    return say('Not finished: the ' + ({ projects: 'project', tasks: 'tasks', invoices: 'advance invoice', retainers: 'monthly plan', clients: 'client' }[e] || 'proposal') + ' could not be saved. Open ' + p.no + ' and tap \u201cThey said yes\u201d again to carry on')
+  } finally { doYes.busy = false }
+  log(p.client, 'Said yes to ' + p.no + ', ' + money(f.t, p.cur), { kind: 'won' }); const got = [want.proj && 'project', want.tasks && 'tasks', want.inv && 'invoice', want.plan && 'monthly plan'].filter(Boolean); say('Won.' + (got.length ? ' Ready: ' + got.join(', ') : '')); openClient(p.client)
 };
 const noProp = async () => { const id = P.id; if (await write('proposals/' + id, 'update', { status: 'Declined', answeredAt: Date.now() })) { $('prop').close(); log(P.client, 'Said no to ' + P.no); openForm('lost', P.client, { lostWhy: 'Price' }) } };
 

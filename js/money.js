@@ -5,11 +5,11 @@ const upiUrl = (amt, note) => S.upi ? 'upi://pay?pa=' + encodeURIComponent(S.upi
 const load = (u, ok) => ok() ? Promise.resolve() : new Promise((y, n) => { const s = document.createElement('script'); s.src = u; s.onload = y; s.onerror = n; document.head.append(s) });
 const qrOf = async url => { await load('https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js', () => window.qrcode); const q = qrcode(0, 'M'); q.addData(url); q.make(); return q };
 const bill = () => {
-  const i = { ...D.invoices[iid], id: iid }; if (!i.no) { if ($('inv').open) $('inv').close(); iid = null; return } const s = istat(i), pd = paid(iid), lf = left(i) > 0, b = [], B = (a, l, g) => b.push(`<button data-a="${a}" data-id="${h(iid)}" class="${g ? 'go grow' : 'lk'}">${l}</button>`), qr = lf && S.upi && cur(i.cur) == 'INR';
+  const i = { ...D.invoices[iid], id: iid }; if (!i.no) { if ($('inv').open) $('inv').close(); iid = null; return } const s = istat(i), pd = paid(iid), pays = paysFor(iid), lf = left(i) > 0, b = [], B = (a, l, g) => b.push(`<button data-a="${a}" data-id="${h(iid)}" class="${g ? 'go grow' : 'lk'}">${l}</button>`), qr = lf && S.upi && cur(i.cur) == 'INR';
   $('iname').textContent = i.no; if (lf) { B('pay', 'Record payment', 1); B('remind', 'Remind') } if (dl) B('pdf', 'PDF'); $('iacts').innerHTML = b.join(''); $('iacts').hidden = !b.length;
   $('ibody').innerHTML = `<p class="ttl">${money(lf ? left(i) : total(i), i.cur)}${lf ? ' left' : ''}</p><p><b>${h(cn(i.client))}</b>, ${lf ? s == 'Overdue' ? `<span class="late">${due(i.due)}</span>` : 'due ' + h(day(i.due)) : 'fully paid'}</p><div class="bar c4" style="margin:14px 0 4px;--w:${total(i) ? Math.min(100, pd / total(i) * 100) : 0}%"><i></i></div><small>${money(pd, i.cur)} received of ${money(total(i), i.cur)}</small>
   <table style="margin-top:14px">${(i.items || []).map(x => `<tr><td>${h(x.d || 'Services')}</td><td>${money(x.a, i.cur)}</td></tr>`).join('')}${num(i.tax) ? `<tr><td class="dim">Tax ${num(i.tax)}%</td><td>${money(r2(total(i) - sub(i)), i.cur)}</td></tr>` : ''}<tr><td><b>Total</b></td><td><b>${money(total(i), i.cur)}</b></td></tr></table>${qr ? '<div class="sec"><div class="sh"><h2>Scan to pay with any UPI app</h2></div><div id="iqr"></div></div>' : ''}
-  ${pd ? sec('Payments', '', `<table>${all('payments').filter(p => p.invoice == iid).map(p => `<tr><td><button data-a="flow" data-k="payments" data-id="${h(p.id)}">${h(day(p.date) + ', ' + p.how + ' to ' + p.to)}</button></td><td>${money(p.amt, p.cur)}</td></tr>`).join('')}</table>`) : ''}`;
+  ${pays.length ? sec('Payments', '', `<table>${pays.map(p => `<tr><td><button data-a="flow" data-k="payments" data-id="${h(p.id)}">${h(day(p.date) + ', ' + p.how + ' to ' + p.to)}</button></td><td>${money(p.amt, p.cur)}</td></tr>`).join('')}</table>`) : ''}`;
   if (qr) { const at = iid; qrOf(upiUrl(left(i), i.no)).then(q => { if (iid == at && $('iqr')) { const n = q.getModuleCount(); let p = ''; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) p += `M${x} ${y}h1v1h-1z`; $('iqr').innerHTML = `<svg class="qr" viewBox="0 0 ${n} ${n}" role="img" aria-label="UPI QR code"><path fill="#15172f" d="${p}"/></svg><p class="dim">${h(S.upi)}</p>` } }).catch(() => { if ($('iqr')) $('iqr').innerHTML = `<p class="none">Pay to ${h(S.upi)}</p>` }) }
 };
 
@@ -19,13 +19,25 @@ const planLi = r => `<li class="ln"><button data-a="flow" data-k="retainers" dat
 const billPlan = async id => { const r = D.retainers[id], mon = new Date().toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }), no = invNo(), n = await make('invoices', { no, client: r.client, cur: cur(r.cur), project: '', issued: today(), due: plus(5), items: [{ d: r.what + ', ' + mon, a: num(r.amt) }], tax: S.tax || 0, terms: '' }); if (n && await write('retainers/' + id, 'update', { last: ym() })) { log(r.client, no + ' made for ' + mon, { kind: 'money' }); openInv(n); say('Invoice ' + no + ' made') } };
 const inMonth = (c, m) => all(c).filter(x => String(x.date).slice(0, 7) == m);
 
+/* Who is owed what in one currency. Tax collected on invoices is kept out of the profit until it is handed over. */
+const shareOut = c => {
+  const sp = split(), hold = {}, by = k => all(k).filter(x => cur(x.cur) == c), move = (who, n) => { who ||= 'Not set'; hold[who] = (hold[who] || 0) + n };
+  let net = 0, tax = 0;
+  by('payments').forEach(p => { const amt = num(p.amt), t = num(D.invoices[p.invoice]?.tax), part = r2(amt * t / (100 + t)); net += amt - part; tax += part; move(p.to, amt) });
+  by('expenses').forEach(e => { if (e.kind == 'tax') tax -= num(e.amt); else net -= num(e.amt); move(e.who, -num(e.amt)) });
+  by('transfers').forEach(t => { move(t.from, -num(t.amt)); move(t.to, num(t.amt)) });
+  if (tax < 0) { net += tax; tax = 0 }   // more tax paid than collected is a cost
+  const has = m => Math.round(hold[m] || 0), gone = Object.keys(hold).filter(m => m != SHARED && !team().includes(m) && has(m));
+  return { net: r2(net), tax: r2(tax), shared: r2(hold[SHARED] || 0), rows: [...team().map(m => ({ who: m, share: Math.round(net * sp[m] / 100), has: has(m) })), ...gone.map(m => ({ who: m, share: 0, has: has(m), gone: true }))] }
+};
+
 const moneyView = () => {
   const ord = ['Overdue', 'Part paid', 'Unpaid', 'Paid'], bills = all('invoices').sort((a, b) => ord.indexOf(istat(a)) - ord.indexOf(istat(b)) || num(b.created) - num(a.created)), plans = all('retainers').sort((a, b) => (b.active == 'yes') - (a.active == 'yes'));
   const flow = [...all('payments').map(x => ['payments', x, cn(x.client), 'to ' + x.to, 1]), ...all('expenses').map(x => ['expenses', x, x.what, 'paid by ' + x.who, -1]), ...all('transfers').map(x => ['transfers', x, x.from + ' to ' + x.to, 'between partners', 0])].sort((a, b) => a[1].date < b[1].date ? 1 : a[1].date > b[1].date ? -1 : num(b[1].created) - num(a[1].created));
   const cs = [...new Set(flow.map(f => cur(f[1].cur)))].sort((a, b) => (b == 'INR') - (a == 'INR')), sg = (n, c) => Math.abs(n) < 1 ? 'Settled' : n > 0 ? 'gets ' + money(n, c) : `<span class="late">owes ${money(-n, c)}</span>`;
   const shares = cs.map(c => {
-    const sp = split(), hold = {}, by = k => all(k).filter(x => cur(x.cur) == c); let net = 0; by('payments').forEach(p => { net += num(p.amt); hold[p.to] = (hold[p.to] || 0) + num(p.amt) }); by('expenses').forEach(e => { net -= num(e.amt); hold[e.who] = (hold[e.who] || 0) - num(e.amt) }); by('transfers').forEach(t => { hold[t.from] = (hold[t.from] || 0) - num(t.amt); hold[t.to] = (hold[t.to] || 0) + num(t.amt) });
-    return `<table><tr><th>Profit ${money(r2(net), c)}</th><th>Share</th><th>Has now</th><th></th></tr>${team().map(m => { const s = Math.round(net * sp[m] / 100), b = s - Math.round(hold[m] || 0); return `<tr><td><b>${h(m)}</b></td><td>${money(s, c)}</td><td>${money(Math.round(hold[m] || 0), c)}</td><td><b>${sg(b, c)}</b></td></tr>` }).join('')}${Math.abs(hold['Shared account'] || 0) >= 1 ? `<tr><td>Shared account</td><td></td><td>${money(Math.round(hold['Shared account']), c)}</td><td></td></tr>` : ''}</table>`
+    const o = shareOut(c), extra = (t, n) => Math.abs(n) >= 1 ? `<tr><td>${t}</td><td></td><td>${money(Math.round(n), c)}</td><td></td></tr>` : '';
+    return `<table><tr><th>Profit ${money(o.net, c)}</th><th>Share</th><th>Has now</th><th></th></tr>${o.rows.map(r => `<tr><td><b>${h(r.who)}</b>${r.gone ? '<br><small>not a partner now</small>' : ''}</td><td>${money(r.share, c)}</td><td>${money(r.has, c)}</td><td><b>${sg(r.share - r.has, c)}</b></td></tr>`).join('')}${extra(SHARED, o.shared)}${extra('Tax to hand over, not profit', o.tax)}</table>`
   }).join('');
   const mc = cs[0] || 'INR', ms = [...Array(6)].map((_, i) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - i); const k = iso(d).slice(0, 7), s = c => inMonth(c, k).filter(x => cur(x.cur) == mc).reduce((t, x) => t + num(x.amt), 0); return [d.toLocaleDateString('en-GB', { month: 'short' }).slice(0, 3), s('payments'), s('expenses')] }).filter(m => m[1] || m[2]), mx = Math.max(1, ...ms.flatMap(m => [m[1], m[2]]));
   const cl = sumBy(collect(), left), mrr = sumBy(plans.filter(r => r.active == 'yes'), r => r.amt), pin = sumBy(inMonth('payments', ym()), x => x.amt), pout = sumBy(inMonth('expenses', ym()), x => x.amt), tg = num(S.target), got = num(pin.INR);

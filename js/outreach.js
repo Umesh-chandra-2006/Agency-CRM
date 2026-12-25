@@ -1,13 +1,15 @@
 /* Outreach: one business at a time, with the message ready, the rules enforced and the follow-up planned for you. */
 const run = { id: null, tpl: '', text: '', skip: [], who: '', trade: '', tab: 'run', over: false };
 const isOut = l => l.kind == 'sent', sentToday = who => all('log').filter(l => isOut(l) && dayOf(l.t) == today() && (!who || l.by == who)).length;
-const open2 = c => !c.dnc && (digits(c.phone) || c.email), maxSent = () => 1 + RULES.follow();
+const open2 = c => !c.dnc && (callNo(c) || c.email), maxSent = () => 1 + RULES.follow();
+/* they have had every message the rules allow and have not answered */
+const maxed = c => ['Lead', 'Contacted'].includes(c.stage) && !c.replied && num(c.sent) >= maxSent(), isCold = k => (tpl(k).group || 'Outreach') == 'Outreach' && !['yes', 'intro', 'partner'].includes(k);
 const followUps = () => all('clients').filter(c => c.stage == 'Contacted' && !c.replied && open2(c) && num(c.sent) > 0 && num(c.sent) < maxSent() && isD(c.next) && gap(c.next) <= 0).sort((a, b) => a.next < b.next ? -1 : 1);
-const fresh2 = () => all('clients').filter(c => c.stage == 'Lead' && open2(c)).map(c => ({ ...c, n: score(c).n })).sort((a, b) => !!a.check - !!b.check || b.n - a.n);
+const fresh2 = () => all('clients').filter(c => c.stage == 'Lead' && open2(c) && !maxed(c)).map(c => ({ ...c, n: score(c).n })).sort((a, b) => !!a.check - !!b.check || b.n - a.n);
 const queue = () => { const mine = c => !run.who || c.owner == run.who || !c.owner, tr = c => !run.trade || c.business == run.trade; return [...followUps(), ...fresh2()].filter(c => mine(c) && tr(c) && !run.skip.includes(c.id)) };
-const waiting = () => all('clients').filter(c => c.stage == 'Contacted' && !c.replied && num(c.sent) > 0 && !followUps().some(f => f.id == c.id)).sort((a, b) => num(b.lastSent) - num(a.lastSent));
+const waiting = () => { const fu = new Set(followUps().map(c => c.id)); return all('clients').filter(c => c.stage == 'Contacted' && !c.replied && num(c.sent) > 0 && !fu.has(c.id)).sort((a, b) => num(b.lastSent) - num(a.lastSent)) };
 
-const pickRun = id => { const c = D.clients[id]; run.id = id; if (!c) return; run.tpl = num(c.sent) > 0 ? 'follow' : digits(c.phone) ? 'first' : 'email'; run.text = fill(tpl(run.tpl).text, { ...c, id }) };
+const pickRun = id => { const c = D.clients[id]; run.id = id; if (!c) return; run.tpl = num(c.sent) > 0 ? 'follow' : callNo(c) ? 'first' : 'email'; run.text = fill(tpl(run.tpl).text, { ...c, id }) };
 const nextRun = () => { const q = queue(); run.id = null; if (q[0]) pickRun(q[0].id); run.asked = false; drawRun(); if (view == 'outreach') { drawOut(); scrollTo({ top: 0 }) } };
 
 const drawOut = () => {
@@ -33,7 +35,7 @@ const drawRun = () => {
   ${c.found ? `<p><b>${h(c.problem || 'What we found')}.</b> ${h(c.found)}</p>` : ''}${num(c.sent) ? `<p class="dim">First message sent ${clock(c.lastSent)}. This is the last one they get.</p>` : ''}
   <div class="fx" style="flex-wrap:nowrap;margin-top:12px"><select id="rtpl" aria-label="Message">${list.map(([k, v]) => `<option value="${h(k)}" ${k == run.tpl ? 'selected' : ''}>${h(v.name)}</option>`).join('')}</select>${AI.on ? '<button class="lk" data-a="ai-run" style="flex:none">Write with Claude</button>' : ''}</div>
   <textarea id="runtext" aria-label="Message text">${h(run.text)}</textarea><p id="runwarn" class="late" ${blanks(run.text) ? '' : 'hidden'}>Fill in the part in [brackets] before you send this.</p>
-  <div class="send">${w ? `<a class="go" id="runwa" data-a="ranwa" href="${h(w)}" target="_blank" rel="noopener">Open WhatsApp</a>` : ''}${c.email ? `<a class="${w ? 'alt' : 'go'}" id="runmail" data-a="ranwa" href="${h(mailLink(c, fill(tpl('email').subject || 'About {name}', c), run.text))}" target="_blank" rel="noopener">Open Gmail</a>` : ''}${digits(c.phone) ? `<a class="alt" href="tel:+${digits(c.phone)}" data-a="rancall">Call ${h(c.phone)}</a>` : ''}<button class="alt" data-a="runcopy">Copy text</button></div>
+  <div class="send">${w ? `<a class="go" id="runwa" data-a="ranwa" href="${h(w)}" target="_blank" rel="noopener">Open WhatsApp</a>` : ''}${c.email ? `<a class="${w ? 'alt' : 'go'}" id="runmail" data-a="ranwa" href="${h(mailLink(c, fill(tpl('email').subject || 'About {name}', c), run.text))}" target="_blank" rel="noopener">Open Gmail</a>` : ''}${callNo(c) ? `<a class="alt" href="tel:+${callNo(c)}" data-a="rancall">Call ${h(c.phone)}</a>` : ''}<button class="alt" data-a="runcopy">Copy text</button></div>
   ${run.asked == 'call' ? `<h3 style="margin:18px 0 2px;font-size:17px">Call script</h3><ol class="script">${SCRIPT.map(s => `<li>${h(s ?? '“' + bits.opener(c) + '”')}</li>`).join('')}</ol>` : ''}
   <p style="margin-top:18px;font-weight:650">${run.asked ? 'What happened?' : 'When you are done, log it'}</p><div class="out"><button class="${run.asked ? 'go' : 'alt'}" data-a="runout" data-id="sent">I sent it</button><button class="alt" data-a="runout" data-id="noans">No answer</button><button class="alt" data-a="runout" data-id="replied">They replied</button><button class="alt" data-a="runout" data-id="no">They said no</button></div>
   <div class="fx" style="margin-top:6px"><button class="lk" data-a="runskip">Skip for now</button><button class="lk" data-a="runpark">Not worth it, park it</button></div></div></article>`
@@ -48,7 +50,7 @@ const logSent = async (id, ch, k) => {
   write('log/' + lid, 'set', { client: id, text: 'Sent: ' + tpl(k).name + ' by ' + ch, by: me || 'Someone', t: Date.now(), kind: 'sent', tpl: k, ch });
   say(last ? 'Logged. That was the last message for ' + c.name : c.name + ' logged. Follow up on ' + day(up.next), async () => { await write('clients/' + id, 'set', before); await write('log/' + lid, 'delete'); if (view == 'outreach') { pickRun(id); run.shown = ''; drawOut() } }); return true
 };
-const logReply = async id => { const c = D.clients[id]; if (await setStage(id, 'Talking', { replied: true, repliedAt: Date.now(), next: today(), nextNote: 'Reply and book a call' })) { log(id, 'They replied', { kind: 'reply', tpl: c.lastTpl || '' }); openClient(id) } };
+const logReply = async id => { const c = D.clients[id]; if ($('msg').open) $('msg').close(); if (await setStage(id, 'Talking', { replied: true, repliedAt: Date.now(), next: today(), nextNote: 'Reply and book a call' })) { log(id, 'They replied', { kind: 'reply', tpl: c.lastTpl || '' }); openClient(id) } };
 const runOut = async what => {
   const id = run.id, c = D.clients[id]; if (!c || run.busy) return; run.busy = true; setTimeout(() => run.busy = false, 900); let ok = true;   // a double tap must not log the next business too
   if (what == 'sent') ok = await logSent(id, $('runwa') ? 'WhatsApp' : 'email', run.tpl);

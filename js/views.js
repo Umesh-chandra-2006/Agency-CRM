@@ -3,8 +3,8 @@ let pjid = null, tf = 'open', view = 'today', shown = 40; const sel = new Set();
 
 /* Today */
 const dueRows = () => {
-  const soon = s => isD(s) && gap(s) <= 7, rows = [];
-  all('clients').filter(c => !['Lost', 'On hold'].includes(c.stage) && soon(c.next) && !(c.stage == 'Contacted' && followUps().some(f => f.id == c.id))).forEach(c => rows.push([c.next, row('next', 'client', c.id, c.next, c.nextNote || 'Follow up', c.name, c.owner)]));
+  const soon = s => isD(s) && gap(s) <= 7, rows = [], fu = new Set(followUps().map(c => c.id));
+  all('clients').filter(c => !['Lost', 'On hold'].includes(c.stage) && soon(c.next) && !fu.has(c.id)).forEach(c => rows.push([c.next, row('next', 'client', c.id, c.next, c.nextNote || 'Follow up', c.name, c.owner)]));
   all('tasks').filter(t => !t.done && soon(t.due)).forEach(t => rows.push([t.due, taskLi(t)])); all('meetings').filter(m => !m.done && soon(m.date)).forEach(m => rows.push([m.date, meetLi(m)]));
   collect().filter(i => soon(i.due)).forEach(i => rows.push([i.due, row('inv', 'inv', i.id, i.due, 'Collect ' + money(left(i), i.cur), cn(i.client) + ', ' + i.no)]));
   all('projects').filter(p => !['Delivered', 'Paused'].includes(p.status) && soon(p.due)).forEach(p => rows.push([p.due, row('proj', 'project', p.id, p.due, 'Deliver ' + p.name, cn(p.client), p.lead)]));

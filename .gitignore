@@ -1,0 +1,4 @@
+node_modules/
+agency-backup-*.json
+clients-*.csv
+.claude/settings.local.json

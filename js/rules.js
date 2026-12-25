@@ -12,13 +12,20 @@ const score = c => {
   let s = put(PROBLEMS[c.problem] ?? (c.web == 'none' ? 12 : c.web == 'outdated' ? 20 : 0), c.problem || 'Website needs work');
   if (num(c.reviews)) s += put(Math.min(30, Math.round(Math.log10(1 + num(c.reviews)) * 9)), num(c.reviews).toLocaleString('en-IN') + ' Google reviews');
   if (num(c.rating) >= 4.5) s += put(num(c.rating) >= 4.8 ? 12 : 8, 'Rated ' + num(c.rating));
-  if (digits(c.phone)) s += put(14, 'Phone number on file'); else if (c.email) s += put(8, 'Email on file');
+  if (callNo(c)) s += put(14, 'Phone number on file'); else if (c.email) s += put(8, 'Email on file');
   if (c.check) s += put(-12, 'Needs a check first');
   if (['Talking', 'Proposal'].includes(c.stage)) s += put(20, 'Already talking to you');
   return { n: Math.max(0, Math.min(100, s)), why }
 };
 const temp = n => n >= 70 ? ['Hot', 'c4'] : n >= 58 ? ['Warm', 'c3'] : n >= 40 ? ['Cool', 'c1'] : ['Cold', 'c0'];
-const digits = p => { const s = String(p || ''), n = s.replace(/\D/g, ''); return n.length < 8 ? '' : n.length == 10 && !s.trim().startsWith('+') ? '91' + n : n.length == 11 && n[0] == '0' ? '91' + n.slice(1) : n };
+/* A number with its country code, or '' when the country is not certain, so nobody messages a stranger by mistake.
+   Without a code, only Indian numbers are assumed, and only for clients billed in rupees. */
+const digits = (p, c) => {
+  const s = String(p || '').trim(), n = s.replace(/\D/g, ''), home = cur(c) == 'INR';
+  if (s.startsWith('+')) return n.length < 8 ? '' : n; if (n.startsWith('00')) return n.length < 10 ? '' : n.slice(2);
+  if (n[0] == '0') return home && n.length == 11 ? '91' + n.slice(1) : ''; if (n.length == 10) return home && /^[6-9]/.test(n) ? '91' + n : ''; return n.length > 10 ? n : ''
+};
+const callNo = c => digits(c.phone, c.cur), CODE = 'Add the country code to the phone number, like +91 or +1.';
 
 /* Starter messages. Edit them in Outreach, Messages: your version is saved and used by all partners.
    {opener} is the line written for that one business, so no two first messages are the same. */

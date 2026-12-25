@@ -22,7 +22,7 @@ const PRH = { Draft: 'c0', Sent: 'c3', Accepted: 'c4', Declined: '' }, propLi = 
 const openClient = id => { if (!D.clients[id]) return setTimeout(() => D.clients[id] && openClient(id), 300); cid = id; $('notetext').value = ''; sheet(); if (!$('sheet').open) $('sheet').showModal(); $('sheet').scrollTop = 0 };
 const sheet = () => {
   const c = D.clients[cid]; if (!c) { if ($('sheet').open) $('sheet').close(); cid = null; return }
-  const by = k => of(k, cid), ln = (a, b) => b ? `<dt>${a}</dt><dd>${b}</dd>` : '', tel = digits(c.phone), n = RUN.indexOf(c.stage), sc = score(c), early = n >= 0 && n < 4;
+  const by = k => of(k, cid), ln = (a, b) => b ? `<dt>${a}</dt><dd>${b}</dd>` : '', tel = callNo(c), n = RUN.indexOf(c.stage), sc = score(c), early = n >= 0 && n < 4;
   const ps = by('projects'), ts = by('tasks').filter(t => !t.project || !D.projects[t.project]).sort((a, b) => !!a.done - !!b.done), iv = by('invoices').sort((a, b) => num(b.created) - num(a.created)), pr = by('proposals').sort((a, b) => num(b.created) - num(a.created)), mt = by('meetings').filter(m => !m.done).sort((a, b) => a.date < b.date ? -1 : 1), rt = by('retainers');
   $('sbody').innerHTML = `<h2 class="ttl" id="sname">${h(c.name)}</h2><p class="dim">${h(join([c.business, c.area, c.city, num(c.value) && money(c.value, c.cur), c.owner && 'handled by ' + c.owner]))}</p>
   <div class="trk" role="group" aria-label="Stage">${RUN.map((s, i) => `<button data-a="put" data-id="${s}" class="${heat(s)} ${i <= n ? 'f' : ''}" aria-pressed="${i == n}">${stageName(s)}</button>`).join('')}</div>
@@ -33,7 +33,7 @@ const sheet = () => {
   ${c.check ? `<p class="hint"><b>Check first.</b> ${h(c.check)} <button class="lk" data-a="checked" style="min-height:28px">I checked, it is fine</button></p>` : ''}
   ${c.found || c.opener || c.problem ? sec('What we found', c.problem ? `<span class="chip ${temp(sc.n)[1]}">${h(c.problem)}</span>` : '', `<dl>${ln('Seen', h(c.found))}${ln('Opening line', h(c.opener))}${ln('Pitch first', h(c.pitch))}${ln('Then offer', h(c.upsell))}${early ? ln('Score', sc.n + ' of 100, ' + temp(sc.n)[0].toLowerCase() + '. ' + h(sc.why.map(w => w[1] + ' ' + (w[0] > 0 ? '+' : '\u2212') + Math.abs(w[0])).join(', '))) : ''}</dl>`) : ''}
   ${AI.on ? '<div class="fx"><button class="lk" data-a="ai-brief">Prepare me for the call with Claude</button></div>' : ''}
-  ${sec('About', '', `<dl>${ln('Needs', h(c.needs))}${ln('Contact', h(c.contact))}${ln('Phone', h(c.phone))}${ln('Email', h(c.email))}${ln('Website', c.link ? outLink(c.link) : '')}${ln('Google', c.maps ? outLink(c.maps, 'Open the listing') + (num(c.rating) ? ', ' + h(c.rating) + ' from ' + num(c.reviews).toLocaleString('en-IN') + ' reviews' : '') : '')}${ln('Reach today', h(c.d_flow))}${ln('Goes wrong', h(c.d_pain))}${ln('Worth', h(c.d_money))}${ln('Budget', h(c.d_budget))}${ln('Deadline', h(c.d_when))}${ln('Decides', h(c.d_who))}${ln('Found through', h(c.source))}</dl>`)}
+  ${sec('About', '', `<dl>${ln('Needs', h(c.needs))}${ln('Contact', h(c.contact))}${ln('Phone', h(c.phone) + (c.phone && !tel ? `<br><small>${CODE}</small>` : ''))}${ln('Email', h(c.email))}${ln('Website', c.link ? outLink(c.link) : '')}${ln('Google', c.maps ? outLink(c.maps, 'Open the listing') + (num(c.rating) ? ', ' + h(c.rating) + ' from ' + num(c.reviews).toLocaleString('en-IN') + ' reviews' : '') : '')}${ln('Reach today', h(c.d_flow))}${ln('Goes wrong', h(c.d_pain))}${ln('Worth', h(c.d_money))}${ln('Budget', h(c.d_budget))}${ln('Deadline', h(c.d_when))}${ln('Decides', h(c.d_who))}${ln('Found through', h(c.source))}</dl>`)}
   ${pr.length ? sec('Proposals', '', `<ul>${pr.map(propLi).join('')}</ul>`) : ''}${ps.length || ts.length ? sec('Work', '', ps.map(projRow).join('') + `<ul>${ts.map(taskLi).join('')}</ul>`) : ''}${iv.length || rt.length ? sec('Money', '', `<ul>${iv.map(invLi).join('')}${rt.map(planLi).join('')}</ul>`) : ''}`;
   $('slog').innerHTML = by('log').sort((a, b) => b.t - a.t).slice(0, 120).map(l => `<li>${h(l.text)}<small>${h(l.by)}, ${clock(l.t)}</small></li>`).join('')
 };
@@ -51,7 +51,7 @@ const bits = {
   pay: () => { const p = [S.upi && 'UPI: ' + S.upi, S.pay].filter(Boolean).join('\n'); return p ? '\n\n' + p : '' }
 };
 const fill = (text, c) => String(text || '').replace(/\{(\w+)\}/g, (m, k) => bits[k] ? bits[k](c) : m);
-const waLink = (c, text) => { const n = digits(c.phone); return n ? 'https://wa.me/' + n + '?text=' + encodeURIComponent(text) : '' };
+const waLink = (c, text) => { const n = callNo(c); return n ? 'https://wa.me/' + n + '?text=' + encodeURIComponent(text) : '' };
 const mailLink = (c, sub, text) => c.email ? 'https://mail.google.com/mail/?view=cm&fs=1&to=' + encodeURIComponent(c.email) + '&su=' + encodeURIComponent(sub) + '&body=' + encodeURIComponent(text) : '';
 const blanks = t => /\[[^\]\n]{3,}\]/.test(t);
 const copy = async (t, box) => { try { await navigator.clipboard.writeText(t); say('Copied') } catch { box?.select(); say('Select it all and copy it by hand') } };
@@ -65,11 +65,12 @@ const openMsg = (id, t) => {
 const fillMsg = () => { const c = { ...D.clients[mid], id: mid }; $('mx').value = fill(tpl($('mt').value).text || D.templates[$('mt').value]?.text, c); msgActs() };
 const msgActs = () => {
   const c = { ...D.clients[mid], id: mid }, x = $('mx').value, w = waLink(c, x), t = tpl($('mt').value), e = mailLink(c, fill(t.subject || 'About {name}', c), x);
-  $('mp').textContent = c.dnc ? '' : blanks(x) ? 'Fill in the part in [brackets] before you send this.' : w || e ? 'Goes to ' + join([w && c.phone, e && c.email]) + '. Read it once before sending.' : 'Add a phone number or an email to send this from here.';
+  if (!c.dnc && maxed(c)) { $('mp').textContent = many(num(c.sent), 'message') + ' sent and no reply. That is the limit in your contact rules, so this is off until they answer.'; $('macts').innerHTML = `<button class="alt" data-a="replied" data-id="${h(mid)}">They replied</button>`; return }
+  $('mp').textContent = c.dnc ? '' : blanks(x) ? 'Fill in the part in [brackets] before you send this.' : w || e ? 'Goes to ' + join([w && c.phone, e && c.email]) + '. Read it once before sending.' : c.phone ? CODE : 'Add a phone number or an email to send this from here.';
   $('macts').innerHTML = c.dnc ? '' : `${w ? `<a class="go grow" href="${h(w)}" target="_blank" rel="noopener">Open WhatsApp</a>` : ''}${e ? `<a class="${w ? 'alt' : 'go grow'}" href="${h(e)}" target="_blank" rel="noopener">Open Gmail</a>` : ''}<button class="lk" data-a="copy-msg">Copy</button><button class="lk" data-a="sent">I sent it</button>`
 };
 const msgSent = async () => {
-  const id = mid, c = D.clients[id], k = $('mt').value; $('msg').close(); if (['first', 'telugu', 'email', 'follow'].includes(k) && ['Lead', 'Contacted'].includes(c.stage)) return logSent(id, 'WhatsApp', k);
+  const id = mid, c = D.clients[id], k = $('mt').value; if (c.dnc || maxed(c)) return msgActs(); $('msg').close(); if (isCold(k) && ['Lead', 'Contacted'].includes(c.stage)) return logSent(id, callNo(c) ? 'WhatsApp' : 'email', k);
   const up = !isD(c.next) || gap(c.next) <= 0 ? { next: plus(3), nextNote: 'Check for a reply' } : null; if (k == 'quote') { const p = of('proposals', id).filter(p => p.status == 'Draft').sort((a, b) => num(b.created) - num(a.created))[0]; if (p) await write('proposals/' + p.id, 'update', { status: 'Sent', sentAt: Date.now() }); if (RUN.indexOf(c.stage) < 3) await setStage(id, 'Proposal') }
   if (!up || await write('clients/' + id, 'update', up)) { log(id, 'Sent: ' + tpl(k).name, { kind: 'message' }); say(up ? 'Logged. Next check on ' + day(up.next) : 'Logged') }
 };
