@@ -51,7 +51,7 @@ const write = (path, op, data) => {
 };
 /* show a saved change at once, before the live update comes back */
 const seen2 = (path, op, data) => { const [c, id] = path.split('/'); if (c == 'settings') { S = op == 'update' ? { ...S, ...data } : { ...data }; return } if (!D[c]) return; if (op == 'delete') delete D[c][id]; else D[c][id] = op == 'update' ? { ...D[c][id], ...data } : { ...data }; later() };
-const make = async (c, data) => { const id = uid(); return await write(c + '/' + id, 'set', { ...data, created: Date.now() }) ? id : null };
+const make = async (c, data, id = uid()) => await write(c + '/' + id, 'set', { ...data, created: Date.now() }) ? id : null;
 const log = (client, text, more) => write('log/' + uid(), 'set', { client: client || '', text, by: me || 'Someone', t: Date.now(), ...more });
 const del = (c, id, label) => { const old = D[c][id]; return write(c + '/' + id, 'delete').then(ok => { if (ok) say(label + ' deleted', () => write(c + '/' + id, 'set', { ...old })); return ok }) };
 
@@ -67,7 +67,7 @@ const browserStore = () => {
   const change = (c, f) => { const next = read(); f(next[c] ||= {}); try { localStorage.setItem(KEY, JSON.stringify(next)) } catch { throw { code: 'quota_exceeded' } } data = next; tell(c) };
   addEventListener('storage', e => { if (e.key == KEY || e.key == null) try { data = read(); tell() } catch { } });
   const doc = p => { const [c, id] = cut(p), copy = v => JSON.parse(JSON.stringify(v)); return {
-    async get() { return one(c, id) }, async set(v) { change(c, x => x[id] = copy(v)) },
+    async get() { data = read(); return one(c, id) }, async acquire() { return { acquired: true } }, async set(v) { change(c, x => x[id] = copy(v)) },
     async update(v) { change(c, x => { if (!x[id]) throw { code: 'invalid_argument' }; x[id] = { ...x[id], ...copy(v) } }) },
     async delete() { change(c, x => delete x[id]) }, onSnapshot(f) { subs.push({ c, id, f }); setTimeout(() => f(one(c, id))) } } };
   return { doc, collection: c => ({ onSnapshot(f) { subs.push({ c, f }); setTimeout(() => f(many(c))) } }) }

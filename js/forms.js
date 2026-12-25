@@ -31,6 +31,31 @@ const ONDOC = { next: 1, lost: 1, discovery: 1 };   // forms that change part of
 
 const nextNo = (pre, rows) => { const p = pre + '-' + today().slice(0, 4) + '-', n = Math.max(0, ...rows.map(i => String(i.no).startsWith(p) ? num(String(i.no).slice(p.length)) : 0)); return p + String(n + 1).padStart(3, '0') };
 const invNo = () => nextNo('INV', all('invoices'));
+
+/* Numbers are reserved in the shared data before they are used, so two people saving at the same moment never get the same one.
+   A reservation is ignored when its record was never saved, was deleted, or now has another number. */
+const TAB = uid(), wait = ms => new Promise(r => setTimeout(r, ms));
+const reserve = async (c, no, id) => {
+  const ref = db.doc('numbers/' + c + '-' + no.replace(/[^\w-]/g, x => '~' + x.codePointAt(0).toString(16)));
+  for (let i = 0; i < 8; i++) {
+    if (!(await ref.acquire({ holder: TAB, ttlMs: 5000 })).acquired) { await wait(800 + Math.random() * 400); continue }
+    const s = await ref.get(), o = s.exists ? s.data() : {};
+    if (o.for && o.for != id) { const x = await db.doc(c + '/' + o.for).get(); if (x.exists ? x.data().no == no : Date.now() - num(o.at) < 6e4) return false }
+    await ref.set({ for: id, at: Date.now() }); return true
+  }
+  throw { code: 'unavailable' }
+};
+/* the number to save under: `no` if it is free, else the next free one. With `only`, that number or ''. Null when it could not be checked. */
+const takeNo = async (c, no, id, only) => {
+  if (!db) { say('Not saved: this page has no connection to its data'); return null }
+  try {
+    for (let i = 0; i < 50; i++) {
+      if (!all(c).some(x => x.no == no && x.id != id) && await reserve(c, no, id)) return no; if (only) return '';
+      const [, pre, n] = /^(.*?)(\d+)$/.exec(no) || [, no + '-', '0']; no = pre + String(num(n) + 1).padStart(n.length, '0')
+    }
+  } catch (e) { bad(e); return null }
+  say('Not saved: no free number was found'); return null
+};
 const field = ([k, l, t = 'text', o, w], v) => {
   const id = 'f-' + k.replace(/\W/g, '_'), val = h(v);
   if (t == 'items') return `<div class="w"><p>Lines</p><div id="f-items"></div><div class="fx" style="justify-content:space-between"><button type="button" class="lk" data-a="line">Add a line</button><b id="itot"></b></div></div>`;
@@ -44,8 +69,8 @@ const openForm = (k, id, preset, vals) => {
   const [name, fields, def, help] = FORMS[k](), old = k == 'settings' || k == 'targets' ? S : ONDOC[k] ? D.clients[id] : k == 'templates' && id ? tpl(id) : D[k]?.[id];
   const v = { ...def, ...(old || {}), ...preset, ...vals };
   if (k == 'settings') { v.members = vals?.members ?? team().join(', '); const s = split(); team().forEach(m => v['split.' + m] ??= r2(s[m])); v.terms ??= TERMS }
-  if (k == 'next' && !isD(v.next)) v.next = plus(2); if (k == 'invoices' && !v.no) v.no = invNo(); if (k == 'lost' && !v.lostWhy) v.lostWhy = LOST[1];
-  F = { k, id: id || null, preset: preset || {}, fields }; if (k == 'invoices') F.items = (v.items || []).map(x => ({ ...x }));
+  if (k == 'next' && !isD(v.next)) v.next = plus(2); if (k == 'invoices' && !v.no) v.no = v.autoNo = invNo(); if (k == 'lost' && !v.lostWhy) v.lostWhy = LOST[1];
+  F = { k, id: id || null, preset: preset || {}, fields }; if (k == 'invoices') { F.items = (v.items || []).map(x => ({ ...x })); F.autoNo = v.autoNo }
   const mk = f => f.map(x => field(x, v[x[0]])).join(''), more = fields.filter(f => f[5]);
   $('fname').textContent = ['paste', 'settings', 'targets', 'lost', 'discovery'].includes(k) ? name[0].toUpperCase() + name.slice(1) : (old && k != 'next' ? 'Edit ' : k == 'next' ? 'Set ' : 'New ') + name;
   $('ferr').hidden = true; $('fhelp').hidden = !help; $('fhelp').textContent = help || '';
@@ -70,7 +95,9 @@ const check = (k, id, v) => {
   for (const [f, , t] of F.fields) if (t == 'url') v[f] = cleanUrl(v[f])
 };
 const submit = async () => {
-  const { k, id, preset } = F, v = readForm(); try { check(k, id, v) } catch (e) { if (typeof e != 'string') throw e; return err(e) }
+  const { k, id, preset } = F, v = readForm(), auto = !id && k == 'invoices' && v.no && v.no == F.autoNo; if (submit.busy) return;
+  if (auto && all('invoices').some(i => i.no == v.no)) v.no = invNo();   // someone used it while this form was open
+  try { check(k, id, v) } catch (e) { if (typeof e != 'string') throw e; return err(e) }
   if (k == 'targets') { $('form').close(); if (await write('settings/main', 'set', { ...S, ...v })) say('Saved'); return }
   if (k == 'settings') {
     const mem = [...new Set(v.members.split(',').map(s => s.trim()).filter(Boolean))], sp = {}; if (!mem.length) return err('Add at least one partner.');
@@ -80,12 +107,17 @@ const submit = async () => {
     if (await write('settings/main', 'set', o)) say(same ? 'Saved' : 'Saved. Shares are equal again, change them if needed'); return
   }
   if (k == 'paste') { const rows = v.lines.split('\n').map(l => { const [name, business = '', city = '', phone = ''] = l.split(/\t|,/).map(s => s.trim()); return { name, business, city, phone, problem: v.problem, owner: v.owner, source: v.source } }); return addLeads(rows, err) }
+  const nid = id || uid();
+  if (k == 'invoices' && v.no != D.invoices[id]?.no) {
+    submit.busy = true; const no = await takeNo('invoices', v.no, nid, !auto); submit.busy = false;
+    if (no === '') return err('That number is already used.'); if (!no) return; v.no = no
+  }
   $('form').close();
   if (k == 'lost') { const no = v.lostWhy == LOST[0]; if (await setStage(id, 'Lost', { ...v, dnc: no, next: '', nextNote: '' })) say(no ? 'Marked. Nobody can message them from here' : 'Marked as lost'); return }
   if (ONDOC[k]) { if (await write('clients/' + id, 'update', v)) { say(k == 'next' ? 'Next step set' : 'Call notes saved'); if (k == 'discovery') log(id, 'Wrote call notes') } return }
   if (k == 'templates' && id) { if (await write('templates/' + id, 'set', v)) say('Saved for the whole team'); return }
-  if (id) { const old = D[k][id] || {}, ch = {}; for (const f in v) if (JSON.stringify(v[f]) != JSON.stringify(old[f] ?? '')) ch[f] = v[f]; if (!Object.keys(ch).length) return; if (k == 'clients' && ch.stage) { const { stage, ...rest } = ch; if (Object.keys(rest).length) await write('clients/' + id, 'update', rest); return setStage(id, stage) } if (await write(k + '/' + id, 'update', ch)) say('Saved'); return }
-  const nid = await make(k, { ...preset, ...v }); if (!nid) return; say('Saved');
+  if (id) { const old = D[k][id] || {}, ch = {}; for (const f in v) if (JSON.stringify(v[f]) != JSON.stringify(old[f] ?? '')) ch[f] = v[f]; if (!Object.keys(ch).length) return; if (k == 'retainers' && ch.active == 'yes') ch.from = ym(); if (k == 'clients' && ch.stage) { const { stage, ...rest } = ch; if (Object.keys(rest).length) await write('clients/' + id, 'update', rest); return setStage(id, stage) } if (await write(k + '/' + id, 'update', ch)) say('Saved'); return }
+  if (!await make(k, { ...preset, ...v }, nid)) return; say(auto && v.no != F.autoNo ? 'Saved as ' + v.no + ', because ' + F.autoNo + ' was just used' : 'Saved');
   if (k == 'payments') log(v.client, 'Paid ' + money(v.amt, v.cur), { kind: 'money' }); if (k == 'invoices') log(v.client, 'Invoice ' + v.no + ' made for ' + money(total(v), v.cur), { kind: 'money' });
   if (k == 'meetings') { log(v.client, v.title + ' set for ' + day(v.date) + ' at ' + v.time); const c = D.clients[v.client]; if (c && ['Lead', 'Contacted'].includes(c.stage)) setStage(v.client, 'Talking') }
   if (k == 'clients') openClient(nid)

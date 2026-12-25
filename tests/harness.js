@@ -8,7 +8,7 @@ const app = (localStorage = memory()) => {
   const els = {}, handlers = {};
   const el = () => new Proxy({ dataset: {}, value: '', children: [], parentNode: {}, firstElementChild: {}, lastElementChild: {}, open: false },
     { get: (t, k) => k in t ? t[k] : /^(show|hide|close|focus|scroll|querySelector)/.test(String(k)) ? () => [] : undefined });
-  const c = { setTimeout: (f, ms) => setTimeout(f, ms).unref(), clearTimeout, Intl, localStorage, navigator: {}, location: { hash: '' }, scrollTo() { }, addEventListener: (n, f) => handlers[n] = f, document: { getElementById: i => els[i] ??= el(), querySelectorAll: () => [] } };
+  const c = { setTimeout: (f, ms) => { const t = setTimeout(f, ms); if (ms > 2000) t.unref(); return t }, clearTimeout, Intl, localStorage, navigator: {}, location: { hash: '' }, scrollTo() { }, addEventListener: (n, f) => handlers[n] = f, document: { getElementById: i => els[i] ??= el(), querySelectorAll: () => [] } };
   c.window = c; vm.createContext(c);
   for (const f of FILES) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), c, { filename: f + '.js' });
   vm.runInContext('const later = () => {};', c);

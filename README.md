@@ -26,4 +26,6 @@ Leads, outreach, pipeline, proposals, projects, invoices and the partner split f
 ## Money rules
 - A payment reduces an invoice only when it is linked to it and in the same currency.
 - Tax collected on an invoice is kept out of the partners' profit. When you pay it, add an expense of type "Tax handed to the government".
+- Invoice and proposal numbers are reserved in the shared data, so two people never get the same one.
+- A monthly plan that was not billed stays on Today, one invoice for each missed month, oldest first.
 - Someone who is no longer a partner stays in the split table while they still hold money. Record a transfer to clear it.

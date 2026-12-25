@@ -14,9 +14,25 @@ const bill = () => {
 };
 
 /* monthly plans */
-const ym = () => today().slice(0, 7), planDue = r => r.active == 'yes' && r.last != ym() && (!isD(r.start) || r.start <= today()) && new Date().getDate() >= num(r.day);
-const planLi = r => `<li class="ln"><button data-a="flow" data-k="retainers" data-id="${h(r.id)}"><span class="m"><strong>${h(cn(r.client))}</strong><small>${h(r.what)}, ${r.active == 'yes' ? 'billed on day ' + num(r.day) : 'not running yet'}</small></span><span class="e"><b>${money(r.amt, r.cur)}</b><br><small>a month</small></span></button>${planDue(r) ? `<button class="lk" data-a="planbill" data-id="${h(r.id)}">Bill now</button>` : ''}</li>`;
-const billPlan = async id => { const r = D.retainers[id], mon = new Date().toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }), no = invNo(), n = await make('invoices', { no, client: r.client, cur: cur(r.cur), project: '', issued: today(), due: plus(5), items: [{ d: r.what + ', ' + mon, a: num(r.amt) }], tax: S.tax || 0, terms: '' }); if (n && await write('retainers/' + id, 'update', { last: ym() })) { log(r.client, no + ' made for ' + mon, { kind: 'money' }); openInv(n); say('Invoice ' + no + ' made') } };
+const ym = () => today().slice(0, 7), nextMonth = m => { const [y, n] = m.split('-').map(Number); return iso(new Date(y, n, 1)).slice(0, 7) }, monthName = m => dt(m + '-01').toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+const billDay = (r, m) => m + '-' + String(Math.max(1, Math.min(28, num(r.day) || 1))).padStart(2, '0');
+/* Every month that should have been billed by now and was not, oldest first. Months before the plan was added, or while it was paused, do not count. */
+const owedMonths = r => {
+  if (r.active != 'yes' || isD(r.start) && r.start > today()) return [];
+  const from = [r.last ? nextMonth(r.last) : '', isD(r.start) ? r.start.slice(0, 7) : '', !r.last && r.created ? dayOf(r.created).slice(0, 7) : '', r.from || ''].sort().at(-1) || ym(), out = [];
+  for (let m = from; m <= ym() && out.length < 60; m = nextMonth(m)) if (billDay(r, m) <= today()) out.push(m); return out
+};
+const planLi = r => { const o = owedMonths(r); return `<li class="ln"><button data-a="flow" data-k="retainers" data-id="${h(r.id)}"><span class="m"><strong>${h(cn(r.client))}</strong><small>${h(r.what)}, ${r.active == 'yes' ? 'billed on day ' + num(r.day) : 'not running yet'}${o.length > 1 ? `. <span class="late">${o.length} months to bill</span>` : ''}</small></span><span class="e"><b>${money(r.amt, r.cur)}</b><br><small>a month</small></span></button>${o.length ? `<button class="lk" data-a="planbill" data-id="${h(r.id)}">Bill ${monthName(o[0]).split(' ')[0]}</button>` : ''}</li>` };
+/* Bills the oldest month owed. The invoice id comes from the plan and the month, so a month is never billed twice. */
+const billPlan = async id => {
+  const r = D.retainers[id], m = r && owedMonths(r)[0]; if (!m || billPlan.busy) return; billPlan.busy = true;
+  try {
+    const n = id + '-' + m; let there; try { there = (await db.doc('invoices/' + n).get()).exists } catch (e) { return bad(e) }
+    if (!there) { const no = await takeNo('invoices', invNo(), n); if (!no || !await make('invoices', { no, client: r.client, cur: cur(r.cur), project: '', issued: today(), due: plus(5), items: [{ d: r.what + ', ' + monthName(m), a: num(r.amt) }], tax: S.tax || 0, terms: '' }, n)) return; log(r.client, no + ' made for ' + monthName(m), { kind: 'money' }) }
+    if (!await write('retainers/' + id, 'update', { last: m })) return;
+    const more = owedMonths(D.retainers[id]).length; openInv(n); say((there ? monthName(m) + ' was already billed' : 'Invoice made for ' + monthName(m)) + (more ? '. ' + many(more, 'more month') + ' to bill' : ''))
+  } finally { billPlan.busy = false }
+};
 const inMonth = (c, m) => all(c).filter(x => String(x.date).slice(0, 7) == m);
 
 /* Who is owed what in one currency. Tax collected on invoices is kept out of the profit until it is handed over. */

@@ -9,7 +9,7 @@ const dueRows = () => {
   collect().filter(i => soon(i.due)).forEach(i => rows.push([i.due, row('inv', 'inv', i.id, i.due, 'Collect ' + money(left(i), i.cur), cn(i.client) + ', ' + i.no)]));
   all('projects').filter(p => !['Delivered', 'Paused'].includes(p.status) && soon(p.due)).forEach(p => rows.push([p.due, row('proj', 'project', p.id, p.due, 'Deliver ' + p.name, cn(p.client), p.lead)]));
   all('proposals').filter(p => p.status == 'Sent' && Date.now() - num(p.sentAt) > 3 * 864e5 && !isD(D.clients[p.client]?.next)).forEach(p => rows.push([today(), row('', 'nudge', p.client, today(), 'Check in on ' + p.no, cn(p.client) + ', ' + money(total(p), p.cur))]));
-  all('retainers').filter(planDue).forEach(r => rows.push([today(), row('plan', 'flowplan', r.id, today(), 'Bill the monthly plan, ' + money(r.amt, r.cur), cn(r.client))]));
+  all('retainers').forEach(r => owedMonths(r).slice(0, 1).forEach(m => { const n = owedMonths(r).length; rows.push([billDay(r, m), row('plan', 'flowplan', r.id, billDay(r, m), 'Bill ' + monthName(m) + ', ' + money(r.amt, r.cur), join([cn(r.client), n > 1 && n + ' months to bill']))]) }));
   return rows.sort((a, b) => a[0] < b[0] ? -1 : 1)
 };
 const stageSum = s => { const cs = all('clients').filter(c => c.stage == s); return [cs.length, sumBy(cs.filter(c => num(c.value)), c => c.value)] };

@@ -7,7 +7,7 @@ const PF = [['title', 'What this is for', 'text', , 1], ['client', 'Client', 'se
 
 const openProp = (id, client, keep) => {
   const old = id && D.proposals[id], c = D.clients[client] || {};
-  P = keep || (old ? JSON.parse(JSON.stringify({ ...old, id })) : { id: null, no: propNo(), client: client || '', title: c.needs ? 'Website and enquiries' : 'A new website', intro: c.needs ? 'You told us what you need: ' + c.needs.replace(/\s+/g, ' ').slice(0, 260) : '', items: [], scope: '', out: '', days: '', advance: S.advance ?? 50, disc: '', tax: S.tax || '', monthly: '', monthlyWhat: '', date: today(), valid: plus(14), cur: cur(c.cur), terms: S.terms ?? TERMS, status: 'Draft', packs: [] });
+  P = keep || (old ? JSON.parse(JSON.stringify({ ...old, id })) : { id: null, no: propNo(), autoNo: true, client: client || '', title: c.needs ? 'Website and enquiries' : 'A new website', intro: c.needs ? 'You told us what you need: ' + c.needs.replace(/\s+/g, ' ').slice(0, 260) : '', items: [], scope: '', out: '', days: '', advance: S.advance ?? 50, disc: '', tax: S.tax || '', monthly: '', monthlyWhat: '', date: today(), valid: plus(14), cur: cur(c.cur), terms: S.terms ?? TERMS, status: 'Draft', packs: [] });
   if (!P.items.length) P.items = [{ d: '', a: '' }]; drawProp(); $('prop').dataset.v = old && old.status != 'Draft' ? 'paper' : 'edit'; prSeg(); if (!$('prop').open) $('prop').showModal(); $('prop').scrollTop = 0
 };
 const prSeg = () => [...$('prseg').children].forEach(b => b.setAttribute('aria-pressed', b.dataset.id == $('prop').dataset.v));
@@ -39,11 +39,16 @@ const addPack = id => {
     P.items = P.items.filter(x => x.d || num(x.a)); P.items.push({ d: s.name, a: num(s.price) }); const has = lines(P.scope); P.scope = [...has, ...lines(s.what).filter(x => !has.includes(x))].join('\n'); P.days = num(P.days) + num(s.days) || ''; if (/^(Website and enquiries|A new website)$/.test(P.title || 'A new website')) P.title = s.name + (cn(P.client) != 'No client' ? ' for ' + cn(P.client) : '')
   } P.packs = [...new Set([...(P.packs || []), id])]; drawProp(); say(s.name + ' added')
 };
-const cleanProp = () => { const { id, ...p } = P; p.items = p.items.filter(x => x.d || num(x.a)).map(x => ({ d: String(x.d).trim(), a: num(x.a) })); return p };
+const cleanProp = () => { const { id, autoNo, ...p } = P; p.items = p.items.filter(x => x.d || num(x.a)).map(x => ({ d: String(x.d).trim(), a: num(x.a) })); return p };
 const saveProp = async () => {
-  const p = cleanProp(), e = t => { $('prerr').textContent = t; $('prerr').hidden = false; $('prop').dataset.v = 'edit'; prSeg(); $('prop').scrollTop = 0; return null };
+  if (saveProp.busy) return null; saveProp.busy = true; try { return await savePropNow() } finally { saveProp.busy = false }
+};
+const savePropNow = async () => {
+  if (!P.id && P.autoNo && all('proposals').some(x => x.no == P.no)) P.no = propNo();
+  const w = P, p = cleanProp(), e = t => { $('prerr').textContent = t; $('prerr').hidden = false; $('prop').dataset.v = 'edit'; prSeg(); $('prop').scrollTop = 0; return null };
   if (!p.client) return e('Choose a client.'); if (!p.items.length || total(p) <= 0) return e('Add at least one price line.'); if (!p.no || all('proposals').some(x => x.no == p.no && x.id != P.id)) return e('That number is missing or already used.');
-  if (P.id) return await write('proposals/' + P.id, 'set', p) ? P.id : null; const id = await make('proposals', p); if (id) { P.id = id; log(p.client, 'Proposal ' + p.no + ' written for ' + money(total(p), p.cur), { kind: 'money' }) } return id
+  const id = w.id || uid(); if (p.no != D.proposals[w.id]?.no) { const no = await takeNo('proposals', p.no, id, !w.autoNo || !!w.id); if (no === '') return e('That number is already used.'); if (!no) return null; p.no = w.no = no }
+  if (w.id) return await write('proposals/' + w.id, 'set', p) ? w.id : null; if (!await make('proposals', p, id)) return null; { w.id = id; if ($('p-no')) $('p-no').value = p.no; if (P == w) paper(); log(p.client, 'Proposal ' + p.no + ' written for ' + money(total(p), p.cur), { kind: 'money' }) } return id
 };
 const sendProp = async () => { const id = await saveProp(); if (!id) return; $('prop').close(); const p = D.proposals[id] || cleanProp(); if (!num(D.clients[p.client]?.value)) write('clients/' + p.client, 'update', { value: total(p), cur: p.cur }); openMsg(p.client, 'quote'); if (dl) say('Get the PDF from the proposal and attach it') };
 
@@ -66,7 +71,7 @@ const doYes = async () => {
   try {
     const pid = want.proj ? await keep('projects', '-project', { name: p.title, client: p.client, lead: D.clients[p.client]?.owner || me, status: 'In progress', due: num(p.days) ? plus(num(p.days)) : '', price: afterOff(p), tax: num(p.tax), cur: p.cur, scope: p.scope, repo: '', live: '', proposal: id }) : '';
     if (want.tasks) for (const [i, title] of yesTasks(p).entries()) await keep('tasks', '-task' + i, { title, who: '', due: '', project: pid, client: p.client, note: '', done: false, pos: i });
-    if (want.inv) await keep('invoices', '-advance', { no: invNo(), client: p.client, cur: p.cur, project: pid, issued: today(), due: plus(3), items: [{ d: p.title + ', advance ' + adv(p) + '%', a: r2(afterOff(p) * adv(p) / 100) }], tax: num(p.tax), terms: '' });
+    if (want.inv && !D.invoices[id + '-advance']) { const no = await takeNo('invoices', invNo(), id + '-advance'); if (!no) throw 'invoices'; await keep('invoices', '-advance', { no, client: p.client, cur: p.cur, project: pid, issued: today(), due: plus(3), items: [{ d: p.title + ', advance ' + adv(p) + '%', a: r2(afterOff(p) * adv(p) / 100) }], tax: num(p.tax), terms: '' }) }
     if (want.plan) await keep('retainers', '-plan', { client: p.client, what: p.monthlyWhat || 'Care plan', amt: num(p.monthly), cur: p.cur, day: 1, start: '', active: 'no' });
     await must(setStage(p.client, 'Active', { value: f.t, cur: p.cur, next: today(), nextNote: 'Send the welcome message and the advance invoice' }), 'clients');
     await must(write('proposals/' + id, 'update', { status: 'Accepted', answeredAt: Date.now() }), 'proposals')

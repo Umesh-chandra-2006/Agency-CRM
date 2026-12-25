@@ -16,7 +16,7 @@ test('unreadable stored data is never overwritten', async () => {
   assert.equal(await a.run(`write('clients/one', 'set', { name: 'one' })`), false); assert.equal(m.data['agency-data'], '{broken');
 });
 
-const yes = `var stop = '', D0 = { set: async () => {}, update: async () => {}, delete: async () => {} };
+const yes = `var stop = '', D0 = { set: async () => {}, update: async () => {}, delete: async () => {}, get: async () => ({ exists: false }), acquire: async () => ({ acquired: true }) };
   db = { doc: p => stop && p.startsWith(stop) ? { set: async () => { throw { code: 'quota_exceeded' } }, update: async () => { throw { code: 'quota_exceeded' } } } : D0 };
   D.clients = { c: { name: 'C', stage: 'Proposal' } }; D.proposals = { p: { no: 'P1', client: 'c', title: 'T', items: [{ a: 100 }], status: 'Sent', cur: 'INR', monthly: 10 } };
   yid = 'p'; ['proj', 'tasks', 'inv', 'plan'].forEach(k => $('y-' + k).checked = true);`;
